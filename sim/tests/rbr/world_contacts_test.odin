@@ -34,3 +34,33 @@ a_world_cast_reads_the_surface_of_the_triangle_it_struck :: proc(test: ^testing.
 	_, _, under := sim.world_cast(level, link, {50, -100, -1}, {50, -100, 1})
 	testing.expect(test, !under) // the ground's back
 }
+
+// A door torn off this step goes into the world once, where it hung on the car; the parts still on stay out.
+@(test)
+a_torn_off_door_becomes_a_body_of_its_own :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	ground := [?]sim.Ground_Triangle {
+		{corners = {{-200, -200, 0}, {200, -200, 0}, {200, 200, 0}}},
+		{corners = {{-200, -200, 0}, {200, 200, 0}, {-200, 200, 0}}},
+	}
+	maps := make([]sim.Surface_Map, 1, context.temp_allocator)
+	materials := [1]sim.Material{{kind = .Gravel, response = sim.Bounce{}}}
+	level := sim.Level{ground = ground[:], ground_grid = sim.build_ground_grid(ground[:], context.temp_allocator), surface_maps = maps, materials = materials[:]}
+	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]f32{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = cube_hull(test, {})}
+	car.hinges[.Door_Left] = {axis = {0, 0, 1}, point = {-3, 0, 0}, lever = {0, -0.5, 0}, rest = 1, mass = 20, hull = cube_hull(test, {})}
+	state := sim.Car_State{body = {position = {0, 0, 50}, orientation = 1}}
+	link, started := sim.start_world(car, level, state.body, context.temp_allocator)
+	testing.expect(test, started)
+	if !started do return
+	defer sim.end_world(link, context.temp_allocator)
+
+	state.hinges[.Door_Left].phase = .Torn_Off
+	sim.throw_torn_parts(&link, car, &state)
+	slot, thrown := state.thrown_hinges[.Door_Left].?
+	testing.expect(test, thrown)
+	if !thrown do return
+	testing.expect_value(test, sim.slot_pose(link, slot).position, [3]f32{-3, -0.5, 50})
+	sim.throw_torn_parts(&link, car, &state)
+	testing.expect_value(test, state.thrown_hinges[.Door_Left], slot)
+	testing.expect_value(test, state.thrown_hinges[.Bonnet], nil)
+}

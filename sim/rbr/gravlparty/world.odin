@@ -124,6 +124,7 @@ foreign world_library {
 	world_set_triangles :: proc(world: ^World, triangles: [^]Level_Triangle, count: u32, surfaces: [^]Level_Surface, surface_count: u32) -> bool ---
 	world_set_props :: proc(world: ^World, models: [^]Prop_Model, model_count: u32, placements: [^]Prop_Placement, count: u32) -> bool ---
 	world_set_kinds_meet :: proc(world: ^World, first, second: Kind, meet: bool) -> bool ---
+	world_add_body :: proc(world: ^World, slot: u32, body: ^Free_Body, pose: ^State) -> bool ---
 	world_add_hosted_car :: proc(world: ^World, slot: u32, body: ^Free_Body, pose: ^State) -> bool ---
 	world_set_hosted_state :: proc(world: ^World, slot: u32, state: ^State) -> bool ---
 	world_step :: proc(world: ^World, inputs: [^]Input, count: u32, step: f32) -> bool ---

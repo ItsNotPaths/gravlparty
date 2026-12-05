@@ -6,7 +6,7 @@ import "gravlparty"
 
 // (hole collision :tags (physics base) :sev unchecked :needs (math rigid-body surface)) every body meets every other through gravlparty's world (its ws.md, workstream W): the ground, the props and the car's hull in one solve each step, its hits damaging the car. The original's own response (impacts, contact springs, push out, a pass every 4th step rewound to each contact's time) is archived at f4cc706 (user: the world in its place); ledger: ledger/collision.txt
 
-// (hole car-hull :tags (physics vehicle) :sev missing-system :needs (car-step)) the body's hull in the world, one convex piece; each hit damages the car at the hull's zones there. Not yet: the part hulls (doors, bonnet, exhaust, bumpers, wing), which do not import
+// (hole car-hull :tags (physics vehicle) :sev missing-system :needs (car-step)) the body's hull in the world, one convex piece; each hit damages the car at the hull's zones there. The part hulls (doors, bonnet, exhaust, bumpers, wing) come with the parts and meet the world once torn off
 
 // The stage in gravlparty's world: the ground with the fixed props as triangles, the moving props asleep where placed,
 // and the car in a slot of its own that this sim steps.
@@ -157,13 +157,65 @@ add_car :: proc(world: ^gravlparty.World, car: Car, state: Body_State) -> bool {
 	return gravlparty.world_add_hosted_car(world, CAR_SLOT, &body, &pose)
 }
 
-// One convex piece of the corners; the world copies it.
 @(private = "file")
 free_body :: proc(body: Body, corners: [][3]f32) -> gravlparty.Free_Body {
+	inertia := [3]f32{1 / body.inverse_inertia[0, 0], 1 / body.inverse_inertia[1, 1], 1 / body.inverse_inertia[2, 2]}
+	return free_body_of(1 / body.inverse_mass, inertia, corners)
+}
+
+// One convex piece of the corners; the world copies it.
+@(private = "file")
+free_body_of :: proc(mass: f32, inertia: [3]f32, corners: [][3]f32) -> gravlparty.Free_Body {
 	piece := new(gravlparty.Piece, context.temp_allocator)
 	piece^ = {raw_data(corners), u32(len(corners))}
-	inertia := [3]f32{1 / body.inverse_inertia[0, 0], 1 / body.inverse_inertia[1, 1], 1 / body.inverse_inertia[2, 2]}
-	return {1 / body.inverse_mass, inertia, WORLD_HULL_MARGIN, WORLD_HULL_FRICTION, WORLD_HULL_SOFTNESS, WORLD_HULL_CRUSH_SPEED, piece, 1}
+	return {mass, inertia, WORLD_HULL_MARGIN, WORLD_HULL_FRICTION, WORLD_HULL_SOFTNESS, WORLD_HULL_CRUSH_SPEED, piece, 1}
+}
+
+// A part torn off this step goes into an open slot of the world as a body of its own, where it was on the car, with
+// the car's velocity and spin and a hinged part's own swing. The original gave it no turn about the car's centre,
+// and 1 kg m2 about every axis. A part that finds no open slot tries again the next step.
+// (hole part-sleep :tags (physics world) :sev missing-system :needs (loose-parts)) a torn off part never sleeps; the original's slept after resting on something fixed past its delay (0.5 s, 2 s the bonnet and exhaust) under 0.5 m/s and 6 rad/s (1 rad/s the bonnet and exhaust)
+throw_torn_parts :: proc(link: ^World_Link, car: Car, state: ^Car_State) {
+	body := state.body
+	for hinge, part in car.hinges {
+		swing := state.hinges[part]
+		if swing.phase != .Torn_Off || state.thrown_hinges[part] != nil do continue
+		position, orientation := hinge_pose(hinge, swing)
+		spin := linalg.quaternion_mul_vector3(body.orientation, hinge.axis * swing.speed)
+		state.thrown_hinges[part] = throw_part(link.world, body, free_body_of(hinge.mass, 1, hinge.hull.points), position, orientation, spin)
+	}
+	for mount, part in car.mounts {
+		held := state.mounts[part]
+		if held.phase != .Gone || state.thrown_mounts[part] != nil do continue
+		state.thrown_mounts[part] = throw_part(link.world, body, free_body_of(mount.mass, 1, mount.hull.points), mount.point + held.offset, 1, 0)
+	}
+}
+
+// Where a world slot's body is now: a part torn off.
+slot_pose :: proc(link: World_Link, slot: u32) -> Body_Pose {
+	state: gravlparty.State
+	read := gravlparty.world_get_state(link.world, slot, &state)
+	assert(read)
+	return {state.position, orientation_of(state.axes)}
+}
+
+// position and orientation in the car frame; spin in the world, besides the car's
+@(private = "file")
+throw_part :: proc(world: ^gravlparty.World, car: Body_State, part: gravlparty.Free_Body, position: [3]f32, orientation: quaternion128, spin: [3]f32) -> Maybe(u32) {
+	thrown := Body_State {
+		position         = car.position + linalg.quaternion_mul_vector3(car.orientation, position),
+		orientation      = car.orientation * orientation,
+		velocity         = car.velocity,
+		angular_velocity = car.angular_velocity + spin,
+	}
+	pose := world_state(thrown)
+	body := part
+	unused: gravlparty.State
+	for slot in u32(CAR_SLOT + 1) ..< WORLD_SLOTS {
+		if gravlparty.world_get_state(world, slot, &unused) do continue
+		return slot if gravlparty.world_add_body(world, slot, &body, &pose) else nil
+	}
+	return nil
 }
 
 @(private = "file")

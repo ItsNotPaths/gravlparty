@@ -45,17 +45,17 @@ hinge_stop_drags_its_window_past_its_give :: proc(test: ^testing.T) {
 loose_mount_sags_and_stops_dead_at_its_box :: proc(test: ^testing.T) {
 	resting := sim.Body_State{orientation = 1}
 	sagging := sim.Mount_State{phase = .Loose}
-	for _ in 0 ..< 2000 do sim.step_mount({0, -2, 0}, &sagging, resting, LOOSE_STEP)
+	for _ in 0 ..< 2000 do sim.step_mount({point = {0, -2, 0}}, &sagging, resting, LOOSE_STEP)
 	testing.expect(test, abs(sagging.offset.z + sim.GRAVITY / sim.MOUNT_STIFFNESS) < 1e-4)
 
 	braking := sim.Body_State{orientation = 1, smoothed_acceleration = {0, -50, 0}}
 	pushed := sim.Mount_State{phase = .Loose}
-	for _ in 0 ..< 2000 do sim.step_mount({0, -2, 0}, &pushed, braking, LOOSE_STEP)
+	for _ in 0 ..< 2000 do sim.step_mount({point = {0, -2, 0}}, &pushed, braking, LOOSE_STEP)
 	testing.expect_value(test, pushed.offset.y, sim.MOUNT_HIGH.y)
 	testing.expect_value(test, pushed.velocity.y, 0)
 
 	fixed := sim.Mount_State{}
-	sim.step_mount({0, -2, 0}, &fixed, braking, LOOSE_STEP)
+	sim.step_mount({point = {0, -2, 0}}, &fixed, braking, LOOSE_STEP)
 	testing.expect_value(test, fixed, sim.Mount_State{})
 }
 

@@ -3,7 +3,7 @@ package sim
 import "core:math"
 import "core:math/linalg"
 
-// (hole loose-parts :tags (physics vehicle) :sev unchecked :needs (rigid-body collision)) doors, bonnet and exhaust swinging on their hinges, bumpers and wing wobbling on their mounts, ported, run each step after the body; they push nothing back on the car; a part torn off waits on loose-part-bodies; the contacts a part takes while on the car, and the impulse that tears a door off, are not traced; ledger: ledger/loose_parts.txt
+// (hole loose-parts :tags (physics vehicle) :sev unchecked :needs (rigid-body collision)) doors, bonnet and exhaust swinging on their hinges, bumpers and wing wobbling on their mounts, ported, run each step after the body; they push nothing back on the car; a part torn off is a body of its own in the world; the contacts a swinging part takes on its own hull while on the car, and the impulse that tears a door off along its hinge (docs/part_bodies.new.md), are not ported; ledger: ledger/loose_parts.txt
 
 Hinged_Part :: enum {
 	Door_Left,
@@ -43,6 +43,7 @@ Hinge :: struct {
 	mass:        f32, // kg
 	stop:        Maybe(Hinge_Stop),
 	starts_free: bool, // the exhaust swings from the start
+	hull:        Hull, // from the part's centre, in its own frame
 }
 
 Hinge_Phase :: enum {
@@ -126,6 +127,13 @@ hinge_pose :: proc(hinge: Hinge, state: Hinge_State) -> (position: [3]f32, orien
 	return hinge.point + linalg.quaternion_mul_vector3(turn, hinge.lever), turn * hinge.rest
 }
 
+// Car frame, from the centre of gravity.
+Mount :: struct {
+	point: [3]f32, // m
+	mass:  f32, // kg
+	hull:  Hull, // from the mount point, turned as the car
+}
+
 Mount_Phase :: enum {
 	Fixed,
 	Loose,
@@ -144,9 +152,9 @@ MOUNT_LOW :: [3]f32{-0.02, -0.02, -0.03} // m the part can sag from its mount
 MOUNT_HIGH :: [3]f32{0.02, 0.005, 0.01} // m
 
 // A loose part on its mount point (car frame, from the centre of gravity) wobbles with the car.
-step_mount :: proc(point: [3]f32, state: ^Mount_State, car: Body_State, step: f32) {
+step_mount :: proc(mount: Mount, state: ^Mount_State, car: Body_State, step: f32) {
 	if state.phase != .Loose do return
-	world_point := car.position + linalg.quaternion_mul_vector3(car.orientation, point)
+	world_point := car.position + linalg.quaternion_mul_vector3(car.orientation, mount.point)
 	felt := linalg.quaternion_mul_vector3(linalg.quaternion_inverse(car.orientation), [3]f32{0, 0, -GRAVITY} - point_acceleration(car, world_point))
 	state.velocity += (felt - MOUNT_STIFFNESS * state.offset - MOUNT_DAMPING * state.velocity) * step
 	state.offset += state.velocity * step

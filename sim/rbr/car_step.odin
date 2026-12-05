@@ -18,6 +18,8 @@ Car_State :: struct {
 	damage:            Damage_State,
 	hinges:            [Hinged_Part]Hinge_State,
 	mounts:            [Mounted_Part]Mount_State,
+	thrown_hinges:     [Hinged_Part]Maybe(u32), // the world slot of a part torn off, once it has one
+	thrown_mounts:     [Mounted_Part]Maybe(u32),
 	dirt:              f32, // 0 to DIRT_MOST, how muddy the paint looks; it only grows
 	recovery:          Recovery_State,
 	progress:          f32, // along the route spline, as nearest_progress counts it
@@ -137,7 +139,7 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	measure_accelerations(body, step)
 	for &hinge, part in state.hinges do step_hinge(car.hinges[part], &hinge, body^, step)
 	for &mount, part in state.mounts do step_mount(car.mounts[part], &mount, body^, step)
-	// (hole loose-part-bodies :tags (physics vehicle) :sev missing-system :needs (loose-parts car-hull)) a part torn off or gone only stops moving with the car; the original made it a free body of its own (the car's centre velocity and spin, 20 kg a door, 5 kg the rest, unit inertia) with its part hull, hitting the ground and the car, put to sleep after its sleep delay
+	throw_torn_parts(link, car, state)
 	update_recovery_timers(&state.recovery, touching, nil, step)
 	if len(level.route_spline) >= 2 do state.progress = nearest_progress(level.route_spline, body.position, state.progress)
 	if quad, crossed := crossed_barrier(level.brake_walls, before, body.position).?; crossed do report(events, Barrier_Crossed{quad})
