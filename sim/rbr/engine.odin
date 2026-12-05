@@ -2,7 +2,7 @@ package sim
 
 import "core:math"
 
-// (hole engine :tags (physics powertrain) :sev unchecked :needs (math)) ported: work table from the cylinder geometry, crank, charge, firing, turbo, oil, friction, heat, cracking; not yet checked against the original; ledger: ledger/engine.txt
+// (hole engine :tags (physics powertrain) :sev unchecked :needs (math)) ported: work table from the cylinder geometry, crank, charge, firing, turbo, oil, friction, heat, cracking; its torque checked against the original at closed and full pedal (with the turbo 1 to 4% high: its exponents), the oil, heat and damage not; ledger: ledger/engine.txt
 
 // A four stroke cycle per cylinder: the crank turns 4 pi per cycle and each cylinder's work along it comes from a
 // table built once from its geometry. Torque is the work done over the angle swept.
