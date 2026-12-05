@@ -372,3 +372,38 @@ couplings_never_add_energy :: proc(test: ^testing.T) {
 		if !testing.expectf(test, after <= before * (1 + 1e-4) + 1e-2, "energy grew from %v to %v", before, after) do return
 	}
 }
+
+// First goes in from a standstill with the clutch open and the input shaft at idle: the synchro drags the shaft down
+// no faster than its torque, and the momentum it takes off the shaft ends up in the wheels.
+@(test)
+gear_goes_in_through_its_synchro :: proc(test: ^testing.T) {
+	drivetrain := xsara_drivetrain()
+	state := rolling_drivetrain(drivetrain, 0, FIRST)
+	idle := f32(300)
+	state.speeds[.Engine], state.speeds[.Input] = idle, idle
+	open_clutch := sim.Drivetrain_Controls{gear = FIRST, clutch = 1}
+	sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, open_clutch, SOUND_DRIVETRAIN, {}, 0, STEP)
+	slowed := idle - state.speeds[.Input]
+	most := sim.SYNCHRO_TORQUE * STEP / drivetrain.input_inertia
+	testing.expectf(test, slowed > 0 && slowed <= most * 1.001, "the shaft slowed %v, the synchro allows %v", slowed, most)
+
+	for _ in 0 ..< 400 do sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, open_clutch, SOUND_DRIVETRAIN, {}, 0, STEP)
+	gearing := drivetrain.forward[0] * drivetrain.final_ratio
+	testing.expectf(test, abs(state.speeds[.Input] - gearing * state.speeds[sim.WHEEL_PARTS[.Rear_Left]]) < 1e-2, "not in gear: %v", state.speeds)
+	expected := gearing * drivetrain.input_inertia * idle / carried_in_first(drivetrain, 2, 0)
+	testing.expectf(test, abs(state.speeds[sim.WHEEL_PARTS[.Rear_Left]] - expected) < 1e-3, "wheels %v against %v", state.speeds[sim.WHEEL_PARTS[.Rear_Left]], expected)
+}
+
+// A gear that is in holds its shafts together past the synchro's torque: the clutch slipping at its 900 N m into
+// braked wheels does not turn the input shaft.
+@(test)
+gear_in_carries_the_clutch :: proc(test: ^testing.T) {
+	drivetrain := xsara_drivetrain()
+	state := rolling_drivetrain(drivetrain, 0, FIRST)
+	state.speeds[.Engine] = 300
+	held: [sim.Corner]sim.Wheel_Drag
+	for &wheel in held do wheel.hold_torque = 20000
+	sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = FIRST}, SOUND_DRIVETRAIN, held, 0, STEP)
+	testing.expectf(test, abs(state.speeds[.Input]) < 1e-3, "the input shaft turned: %v", state.speeds)
+	testing.expect(test, state.speeds[.Engine] < 300, "the clutch slowed the engine")
+}

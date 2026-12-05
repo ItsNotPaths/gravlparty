@@ -5,11 +5,12 @@ import "core:math"
 // (hole drivetrain :tags (physics powertrain) :sev unchecked :needs (engine)) ported: gears and shifting, clutch, differentials, brakes, starter; a parts graph in place of the original's solve; the shift timer, brakes, starter and its battery drain checked against the original, the four wheel solve (clutch out) checked before the parts graph; gears jump out past their torque; gear wear not ported yet; ledger: ledger/drivetrain.txt
 
 // Every spinning part is a body with its own inertia. The engine turns the gearbox's input shaft through the clutch,
-// the gear in mesh turns the output shaft, the final drive turns the centre differential's carrier, which splits to
+// the gear in mesh turns the output shaft once its synchro has brought the two to speed, the final drive turns the centre differential's carrier, which splits to
 // the front and rear carriers, each splitting to its two side gears, each turning its wheel through a half shaft.
 // With one axle driven the final drive turns that axle's carrier and the other axle's wheels roll free.
 // Each link is a row the solve holds at no relative speed: gear meshes, the differentials' carrier at the mean of
-// its sides and the half shafts rigid; the clutch, the differentials' plates and the brakes up to their torque.
+// its sides and the half shafts rigid; the synchros, the clutch, the differentials' plates and the brakes up to
+// their torque.
 // The rigid links and the gripping ones are solved together exactly; a link past its torque slips at it.
 //
 // The original solved the wheels and differentials as a 4 x 4 system, switched stuck wheels and locked
@@ -173,6 +174,11 @@ ENGINE_TORQUE_GAIN :: 1.05
 // tune: RBR's data has no differential carriers or side gears; kg m2 each, small against a wheel's
 CARRIER_INERTIA :: 0.05
 SIDE_GEAR_INERTIA :: 0.01
+// tune: N m at the input shaft a synchro drags it to the gear's speed with; RBR had no synchros, its clutch took the
+// speed jump
+SYNCHRO_TORQUE :: 400
+// rad/s between the input shaft and the gear under which the gear is in
+MESHED_SPEED :: 1e-2
 // a plate differential's lock fades in as its input shaft turns between these speeds, so it is open at a standstill
 PLATE_LOCK_FROM :: 1.0 // rad/s
 PLATE_LOCK_FULL :: 2.0 // rad/s
@@ -273,7 +279,14 @@ step_drivetrain :: proc(
 	// the clutch first, for the torque through it
 	add_link(&links, geared_row(.Engine, .Input, 1), Capped{(1 - controls.clutch) * health.clutch * drivetrain.clutch})
 	ratio, engaged := gear_ratio(drivetrain, state.gear)
-	if engaged do add_link(&links, geared_row(.Input, .Output, ratio), Rigid{})
+	if engaged {
+		mesh := geared_row(.Input, .Output, ratio)
+		if abs(row_speed(mesh, state.speeds)) <= MESHED_SPEED {
+			add_link(&links, mesh, Rigid{})
+		} else {
+			add_link(&links, mesh, Capped{SYNCHRO_TORQUE})
+		}
+	}
 	add_link(&links, geared_row(.Output, CARRIER_PARTS[driving_differential(drivetrain.driven)], drivetrain.final_ratio), Rigid{})
 	for differential, position in drivetrain.differentials {
 		if !has_differential(drivetrain.driven, position) do continue
