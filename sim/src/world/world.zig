@@ -67,6 +67,9 @@ fn slotKind(slot: Slot) contact.Kind {
 // a slot's body that the last step's solve pushed off the level: as solver.Hit, the normal the way out for the body
 pub const LevelHit = extern struct { slot: u32, impulse: f32, speed: f32, point: [3]f32, normal: [3]f32 };
 
+// a slot's body that the last step's solve pushed off a solid prop asleep: as LevelHit, and which prop
+pub const PropHit = extern struct { slot: u32, prop: u32, impulse: f32, speed: f32, point: [3]f32, normal: [3]f32 };
+
 // a body with no vehicle: gravity, the track, the other bodies
 pub const FreeBody = struct {
     mass: f32,
@@ -220,6 +223,8 @@ pub const World = struct {
     hit_count: usize = 0,
     level_hits: []LevelHit, // of the last step, one per slot and surface it met
     level_hit_count: usize = 0,
+    prop_hits: []PropHit, // of the last step, a slot against a sleeping prop
+    prop_hit_count: usize = 0,
     meets: contact.Meets = .{}, // which kinds collide: the match's setting, not in the snapshot
     props: Props = .{},
     room: Room,
@@ -270,7 +275,14 @@ pub const World = struct {
         const slots = try arena.alloc(Slot, slot_count);
         @memset(slots, .open);
         const room: Room = try .init(arena, slot_count, 0);
-        return .{ .memory = memory, .slots = slots, .hits = try arena.alloc(solver.Hit, room.found.len), .level_hits = try arena.alloc(LevelHit, room.found.len), .room = room };
+        return .{
+            .memory = memory,
+            .slots = slots,
+            .hits = try arena.alloc(solver.Hit, room.found.len),
+            .level_hits = try arena.alloc(LevelHit, room.found.len),
+            .prop_hits = try arena.alloc(PropHit, room.found.len),
+            .room = room,
+        };
     }
 
     pub fn deinit(world: *World) void {
@@ -675,6 +687,7 @@ pub const World = struct {
         }
         world.hit_count = 0;
         world.level_hit_count = 0;
+        world.prop_hit_count = 0;
         @memset(world.room.rested, false);
         for (hits) |hit| {
             // the level, a sleeping prop or a solid body asleep
@@ -684,7 +697,12 @@ pub const World = struct {
                 world.level_hit_count += 1;
                 continue;
             }
-            if (hit.second >= moving) continue; // (hole prop-hits :tags world :sev missing-system) a hit on a sleeping prop that found no slot open is not kept; damage reads none
+            if (hit.second >= moving) {
+                const prop = world.room.sleeper_of[hit.second - moving];
+                world.prop_hits[world.prop_hit_count] = .{ .slot = slot_of[hit.first], .prop = prop, .impulse = hit.impulse, .speed = hit.speed, .point = hit.point, .normal = hit.normal };
+                world.prop_hit_count += 1;
+                continue;
+            }
             var slot_hit = hit;
             slot_hit.first = slot_of[hit.first];
             slot_hit.second = slot_of[hit.second];

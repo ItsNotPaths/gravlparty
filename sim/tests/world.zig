@@ -389,6 +389,11 @@ test "the C ABI refuses null pointers, slots out of range, taken or open slots a
     try expect(!exports.world_level_hits(world, null, 4, &number));
     try expect(!exports.world_level_hits(world, &level_hits, 4, null));
     try expect(exports.world_level_hits(world, &level_hits, 4, &number) and number == 0);
+    var prop_hits: [4]root.world.PropHit = undefined;
+    try expect(!exports.world_prop_hits(null, &prop_hits, prop_hits.len, &number));
+    try expect(!exports.world_prop_hits(world, null, 4, &number));
+    try expect(!exports.world_prop_hits(world, &prop_hits, 4, null));
+    try expect(exports.world_prop_hits(world, &prop_hits, 4, &number) and number == 0);
 }
 
 // free bodies: a made-up box the size of a hay bale, 0.5 x 0.4 x 0.9 m with its margin
@@ -858,12 +863,24 @@ test "a car wakes a sleeping prop into a slot: a light one is shoved along, a he
     }
 }
 
-test "with no slot open a prop stays asleep, a static the car stops at" {
+test "with no slot open a prop stays asleep, a static the car stops at, and the hit is kept" {
     var world = try World.init(1); // the car's
     defer world.deinit();
     try coastAtProps(&world, &.{propModel(25)}, &.{placeAt(0, 0, -8, post_rest)});
     const none: [1]sim.Input = @splat(.{});
-    for (0..50) |_| world.step(&none, dt);
+    var struck: f32 = 0;
+    for (0..50) |_| {
+        world.step(&none, dt);
+        var hits: [8]root.world.PropHit = undefined;
+        var count: u32 = undefined;
+        try expect(exports.world_prop_hits(&world, &hits, hits.len, &count));
+        for (hits[0..count]) |hit| {
+            try expect(hit.slot == 0 and hit.prop == 0);
+            try expect(hit.normal[1] > 0.9); // the way out for the car, back along +y
+            struck += hit.impulse;
+        }
+    }
+    try expect(struck > 0.8 * 1200 * 12); // the hatch's 1200 kg at 12 m/s, near all of it stopped by the post
     try expect(propSlot(&world, 0) == null);
     try expect(@abs(carSpeed(&world)) < 0.5);
     try expect(world.props.places[0] == .placed);

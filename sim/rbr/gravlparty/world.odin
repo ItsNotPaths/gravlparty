@@ -123,6 +123,16 @@ Level_Hit :: struct {
 	normal:  [3]f32,
 }
 
+// as Level_Hit, against a solid prop asleep
+Prop_Hit :: struct {
+	slot:    u32,
+	prop:    u32,
+	impulse: f32, // N s
+	speed:   f32, // m/s closing
+	point:   [3]f32,
+	normal:  [3]f32,
+}
+
 Kind :: enum u32 {
 	Car   = 0,
 	Free  = 1,
@@ -154,4 +164,5 @@ foreign world_library {
 	world_touches :: proc(world: ^World, slot: u32, body: ^Free_Body, pose: ^State, step: f32, out: [^]Touch, limit: u32, count: ^u32) -> bool ---
 	world_hits :: proc(world: ^World, out: [^]Hit, limit: u32, count: ^u32) -> bool ---
 	world_level_hits :: proc(world: ^World, out: [^]Level_Hit, limit: u32, count: ^u32) -> bool ---
+	world_prop_hits :: proc(world: ^World, out: [^]Prop_Hit, limit: u32, count: ^u32) -> bool ---
 }

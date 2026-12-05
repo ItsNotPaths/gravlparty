@@ -46,9 +46,13 @@ Struck_Level :: struct {} // the ground or a fixed prop
 Struck_Body :: struct {
 	slot: u32, // the world's, of a moving body: a prop, a torn part
 }
+Struck_Prop :: struct {
+	prop: u32, // into Level.props, one asleep
+}
 Struck :: union #no_nil {
 	Struck_Level,
 	Struck_Body,
+	Struck_Prop,
 }
 
 // One world hit on the car's hull, world frame.

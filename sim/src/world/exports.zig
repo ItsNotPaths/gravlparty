@@ -516,6 +516,17 @@ pub export fn world_level_hits(world: ?*const World, out: ?[*]world_model.LevelH
     return true;
 }
 
+// the slots the last step pushed off solid props asleep, at most limit, and how many in count
+pub export fn world_prop_hits(world: ?*const World, out: ?[*]world_model.PropHit, limit: u32, count: ?*u32) bool {
+    const target = world orelse return false;
+    const list = out orelse return false;
+    const written = count orelse return false;
+    const taken = @min(target.prop_hit_count, limit);
+    @memcpy(list[0..taken], target.prop_hits[0..taken]);
+    written.* = @intCast(taken);
+    return true;
+}
+
 pub export fn world_snapshot_size(world: ?*const World, out: ?*u32) bool {
     const target = world orelse return false;
     const result = out orelse return false;

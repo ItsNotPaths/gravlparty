@@ -51,6 +51,31 @@ the_car_knocks_light_props_away_and_is_stopped_by_heavy_ones :: proc(test: ^test
 	testing.expectf(test, heavy_speed < 4, "heavy: car %.2f m/s, prop moved %.2f m", heavy_speed, heavy_moved)
 }
 
+// A prop too heavy to wake still struck the car: the hit lists it.
+@(test)
+a_prop_that_stays_asleep_is_a_hit_on_the_car :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	level := cube_level(test, {0, -6, 0.5})
+	level.prop_bodies[0].sleep = sim.Sleep_Rule{0.5, 1000, 0.2} // no push wakes it
+	world := made_up_sim(test, level, {0, 0, 0.6})
+	defer sim.end_world(world.world, context.temp_allocator)
+	world.car_state.recovery.phase = sim.Driving{}
+	events: sim.Events
+	for _ in 0 ..< 150 do sim.step_once(world, {}, &events)
+	world.car_state.body.velocity = {0, -10, 0}
+	struck: f32
+	for _ in 0 ..< 150 {
+		sim.step_once(world, {}, &events)
+		hits := world.report.driven.?.hits
+		for hit in hits.list[:hits.count] do if prop, on_prop := hit.struck.(sim.Struck_Prop); on_prop {
+			testing.expect_value(test, prop.prop, 0)
+			struck += hit.impulse
+		}
+	}
+	testing.expectf(test, struck > 0.8 * 1250 * 10, "the car's 10 m/s into it gave %.0f N s", struck)
+	testing.expect(test, linalg.distance(sim.prop_pose(world.world, 0).position, [3]f32{0, -6, 0.5}) < 0.001, "it stayed where it was")
+}
+
 // A 6 by 6 m slab 0.3 m high resting at the origin, for a car to stand on.
 @(private = "file")
 slab_level :: proc(test: ^testing.T, wheels_pass: bool) -> sim.Level {

@@ -274,6 +274,12 @@ damage_from_world :: proc(world: ^gravlparty.World, car: Car, state: ^Car_State,
 		hit(car, state, struck.point, struck.impulse)
 		list_hit(hits, {Struck_Level{}, struck.impulse, struck.speed, struck.point, struck.normal})
 	}
+	prop_hits: [MOST_WORLD_HITS]gravlparty.Prop_Hit
+	read_props := gravlparty.world_prop_hits(world, &prop_hits[0], MOST_WORLD_HITS, &count)
+	for struck in prop_hits[:count] do if struck.slot == CAR_SLOT {
+		hit(car, state, struck.point, struck.impulse)
+		list_hit(hits, {Struck_Prop{struck.prop}, struck.impulse, struck.speed, struck.point, struck.normal})
+	}
 	pair_hits: [MOST_WORLD_HITS]gravlparty.Hit
 	read_pairs := gravlparty.world_hits(world, &pair_hits[0], MOST_WORLD_HITS, &count)
 	for struck in pair_hits[:count] {
@@ -288,7 +294,7 @@ damage_from_world :: proc(world: ^gravlparty.World, car: Car, state: ^Car_State,
 		hit(car, state, struck.point, struck.impulse)
 		list_hit(hits, {Struck_Body{other}, struck.impulse, struck.speed, struck.point, struck.normal})
 	}
-	assert(read && read_pairs)
+	assert(read && read_props && read_pairs)
 }
 
 @(private = "file")
