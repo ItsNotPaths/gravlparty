@@ -258,8 +258,9 @@ hot_tyre_cools_and_air_follows :: proc(test: ^testing.T) {
 	state := at_temperature(380)
 	state.air.temperature = 300
 	state.air.pressure = sim.gas_pressure(state.air, 287)
+	state.contact_speed = 20
 	before := state.air.pressure
-	for _ in 0 ..< 4000 do sim.cool_tyre(tyre, &state, 20, 1.0 / 400)
+	for _ in 0 ..< 4000 do sim.cool_tyre(tyre, &state, 1.0 / 400)
 	for zone in 0 ..< 8 do testing.expect(test, state.tread_temperature[zone] < 380, "a zone never cooled")
 	testing.expect(test, state.rim_temperature < 380 && state.rim_temperature > sim.AIR_TEMPERATURE)
 	testing.expect(test, state.air.pressure > before, "air inside did not warm from the rim")

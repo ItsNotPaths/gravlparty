@@ -255,6 +255,7 @@ update_wheel :: proc(wheel: Wheel, tyre: Tyre, state: ^Wheel_State, pose: Wheel_
 
 	// the original added 20 pi to any angle under 20 pi, so the angle flipped by 20 pi every step
 	state.angle = math.mod(state.angle + input.spin * step, math.TAU)
+	cool_tyre(tyre, &state.tyre, step)
 	return
 }
 

@@ -294,6 +294,7 @@ Tyre_State :: struct {
 	sliding:             bool, // the stopped patch has broken away
 	in_contact:          bool, // touched the ground last step
 	held_forward:        [3]f32, // the road direction a stopped tyre keeps
+	contact_speed:       f32, // m/s the patch last moved at over the ground; the breeze on the tread, kept in the air
 	tread_temperature:   [8]f32, // K, one per zone around the tyre
 	carcass_temperature: f32, // K
 	rim_temperature:     f32, // K
@@ -511,7 +512,7 @@ heat_and_wear :: proc(tyre: Tyre, state: ^Tyre_State, motion: Tyre_Motion, conta
 
 // Every step, touching or not: the rim warms the carcass, the air inside and the air outside; one tread zone in
 // turn trades heat with the carcass and cools in the air, eight steps' worth at once.
-cool_tyre :: proc(tyre: Tyre, state: ^Tyre_State, speed, step: f32) {
+cool_tyre :: proc(tyre: Tyre, state: ^Tyre_State, step: f32) {
 	side_area := tyre.tread_width * tyre.carcass_radius * 2 * math.PI
 	to_carcass := (state.rim_temperature - state.carcass_temperature) * 100 * tyre.carcass.coupling * side_area
 	to_inside := (state.rim_temperature - state.air.temperature) * 30 * 0.54
@@ -526,7 +527,7 @@ cool_tyre :: proc(tyre: Tyre, state: ^Tyre_State, speed, step: f32) {
 	zone := state.cooling_turn & 7
 	turn_step := 8 * step
 	tread := state.tread_temperature[zone]
-	breeze := min(speed * 0.1, 1) * 0.5 + 1
+	breeze := min(state.contact_speed * 0.1, 1) * 0.5 + 1
 	to_air := (tread - AIR_TEMPERATURE) * breeze * 30 * 0.0562
 	from_carcass := (state.carcass_temperature - tread) * 1000 * tyre.tread_rubber.coupling * 0.0562
 	add_heat(&state.tread_temperature[zone], tyre.tread_rubber, (from_carcass - to_air) * turn_step)
@@ -566,6 +567,7 @@ update_tyre :: proc(tyre: Tyre, state: ^Tyre_State, ground: Ground, touch: Tyre_
 		return
 	}
 	motion := tyre_motion(frame, touch.velocity, touch.axle, touch.spin)
+	state.contact_speed = motion.speed
 
 	// soil pushed aside: across the patch while the carcass stands straight, more into the load as it leans over
 	deflected := min(1, abs(state.deflection.x) / tyre.full_deflection)
