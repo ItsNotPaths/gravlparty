@@ -3,7 +3,7 @@ package sim
 import "core:math"
 import "core:math/linalg"
 
-// (hole tyre :tags (physics chassis) :sev unchecked :needs (math surface)) ported in full; its forces checked against the original on hard and soft ground down to 1.5 m/s and cambered, and its heat and cooling; the stopped tyre not; ledger: ledger/tyre.txt
+// (hole tyre :tags (physics chassis) :sev unchecked :needs (math surface)) ported in full; its forces checked against the original on hard and soft ground down to 1.5 m/s and cambered, its heat and cooling, and stopped while the patch holds; the yaw hold not; ledger: ledger/tyre.txt
 
 // the axis every load curve is sampled on, N
 TYRE_LOAD_AXIS :: [8]f32{0, 2000, 3000, 4000, 5000, 6000, 9000, 20000}
