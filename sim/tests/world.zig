@@ -807,7 +807,7 @@ const post_rest = 0.65; // m, its centre on the track: half its core, its margin
 fn propModel(mass: f32) exports.PropModel {
     const inertia = @Vector(3, f32){ 0.36 + 1.44, 0.36 + 1.44, 0.36 + 0.36 } * @as(@Vector(3, f32), @splat(mass / 12));
     const body: exports.FreeBody = .{ .mass = mass, .inertia = inertia, .margin = 0.03, .friction = 0.6, .softness = 1000, .pieces = &post_pieces, .piece_count = 1 };
-    return .{ .body = body, .settle = @intFromEnum(exports.Settle.after), .delay = 0.5, .speed = 0.1, .spin = 0.1, .ground = true };
+    return .{ .body = body, .settle = .{ .settle = @intFromEnum(exports.Settle.after), .delay = 0.5, .speed = 0.1, .spin = 0.1 }, .ground = true };
 }
 
 fn placeAt(model: u32, x: f32, y: f32, z: f32) exports.PropPlacement {
@@ -889,6 +889,74 @@ test "a woken prop settles and sleeps again where it lies, handing its slot back
     const pose = world.props.places[0].asleep;
     try expect(pose.position[1] < -2.6); // where it was knocked to
     try expect(@abs(pose.position[2] - post_rest) < 0.03);
+}
+
+const part_rule: exports.SettleRule = .{ .settle = @intFromEnum(exports.Settle.after), .delay = 0.5, .speed = 0.5, .spin = 1 };
+
+test "a settling body comes to rest and sleeps in its slot; one knocked into it wakes it and moves it" {
+    var world = try World.init(max_slots);
+    defer world.deinit();
+    try world.level.setTrack(try level());
+    try expect(exports.world_add_settling_body(&world, 2, &box, &boxAt(0, 0, 1), &part_rule));
+    const none: [max_slots]sim.Input = @splat(.{});
+    for (0..300) |_| world.step(&none, dt);
+    try expect(world.slots[2].free.rest.asleep);
+    var lying: sim.State = undefined;
+    try expect(exports.world_get_state(&world, 2, &lying));
+    try expectRestsAt(lying, box_rest);
+    for (0..50) |_| world.step(&none, dt);
+    var still: sim.State = undefined;
+    try expect(exports.world_get_state(&world, 2, &still));
+    try expect(std.meta.eql(still, lying)); // asleep, it does not move at all
+
+    var sliding = boxAt(-1.5, 0, box_rest);
+    sliding.velocity[0] = 6;
+    try expect(exports.world_add_body(&world, 0, &box, &sliding));
+    var woke = false;
+    for (0..120) |_| {
+        world.step(&none, dt);
+        woke = woke or !world.slots[2].free.rest.asleep;
+    }
+    try expect(woke);
+    var knocked: sim.State = undefined;
+    try expect(exports.world_get_state(&world, 2, &knocked));
+    try expect(knocked.position[0] > lying.position[0] + 0.2);
+}
+
+test "a rollback crosses a solid body's sleep, the same bits" {
+    var world = try World.init(max_slots);
+    defer world.deinit();
+    try world.level.setTrack(try level());
+    try expect(exports.world_add_settling_body(&world, 2, &box, &boxAt(0, 0, 1), &part_rule));
+    const none: [max_slots]sim.Input = @splat(.{});
+    var before_buffer: [max_snapshot_size]u8 = undefined;
+    const before = saveWorld(&world, &before_buffer);
+    var hashes: [300]u64 = undefined;
+    for (&hashes) |*hash| {
+        world.step(&none, dt);
+        hash.* = world.hash();
+    }
+    try expect(world.slots[2].free.rest.asleep);
+    try expect(world.restore(before));
+    try expect(!world.slots[2].free.rest.asleep);
+    for (hashes) |hash| {
+        world.step(&none, dt);
+        try expect(world.hash() == hash);
+    }
+    try expect(world.slots[2].free.rest.asleep);
+}
+
+test "the C ABI refuses a settling body's rule it cannot use" {
+    var world = try World.init(max_slots);
+    defer world.deinit();
+    var out_of_range = part_rule;
+    out_of_range.settle = 2;
+    try expect(!exports.world_add_settling_body(&world, 2, &box, &boxAt(0, 0, 1), &out_of_range));
+    var negative = part_rule;
+    negative.speed = -1;
+    try expect(!exports.world_add_settling_body(&world, 2, &box, &boxAt(0, 0, 1), &negative));
+    try expect(!exports.world_add_settling_body(&world, 2, &box, &boxAt(0, 0, 1), null));
+    try expect(world.slots[2] == .open);
 }
 
 test "a prop shoved into another wakes it" {
@@ -997,7 +1065,7 @@ test "a restore refuses a prop past the props or named twice, a car's slot as a 
     const hash = world.hash();
     const pose_size = pack.packedSize(root.body.State);
     const slots_size = good.len - 4 - (4 + pose_size); // then the count and one moved prop
-    const prop_at = 1 + pose_size; // slot 1's kind byte
+    const prop_at = 1 + pose_size + pack.packedSize(root.world.Rest); // slot 1's kind byte, after the solid body's pose and rest
     var bytes: [max_snapshot_size]u8 = undefined;
 
     @memcpy(bytes[0..good.len], good);
@@ -1040,10 +1108,10 @@ test "the C ABI refuses props it cannot step and a prop's slot to remove" {
     not_finite[0].position[0] = std.math.nan(f32);
     try expect(!exports.world_set_props(&world, &good, 1, &not_finite, 1));
     var bad_settle = good;
-    bad_settle[0].settle = 2;
+    bad_settle[0].settle.settle = 2;
     try expect(!exports.world_set_props(&world, &bad_settle, 1, &at, 1));
     var negative = good;
-    negative[0].delay = -1;
+    negative[0].settle.delay = -1;
     try expect(!exports.world_set_props(&world, &negative, 1, &at, 1));
     var no_mass = good;
     no_mass[0].body.mass = 0;

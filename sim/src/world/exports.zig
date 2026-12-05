@@ -109,6 +109,20 @@ pub export fn world_add_body(world: ?*World, slot: u32, body: ?*const FreeBody, 
     return true;
 }
 
+// a solid body as world_add_body's that sleeps by the rule, as a woken prop does, but in its own slot: asleep it does
+// not move and is fixed to every other body until a push faster than the rule's speed wakes it. false and nothing
+// changed: world_add_body's, or a settle value not finite, negative or out of range
+pub export fn world_add_settling_body(world: ?*World, slot: u32, body: ?*const FreeBody, pose: ?*const sim_model.State, rule: ?*const SettleRule) bool {
+    const target = world orelse return false;
+    const given = rule orelse return false;
+    if (slot >= target.slots.len or target.slots[slot] != .open) return false;
+    const settle = settleOf(given.*) catch return false;
+    var free = placeFree(body, pose) orelse return false;
+    free.settle = settle;
+    target.addFree(slot, free);
+    return true;
+}
+
 // a car its host steps, at the pose, in an open slot. Each step, as a solid body's: the host steps its vehicle up to
 // its new velocity and sets its state (world_set_hosted_state); world_step solves its contacts, the level's and the
 // other bodies', as a car's; the host reads the state back and moves it
@@ -351,11 +365,17 @@ pub const max_props = 1 << 16;
 // rad/s, resting on something nothing moves, and whether casts stand on it
 pub const PropModel = extern struct {
     body: FreeBody,
+    settle: SettleRule,
+    ground: bool, // false: the wheels go through it, as RBR's cones and signs
+};
+
+// when a woken body sleeps again: after delay s still, under speed m/s and spin rad/s, resting on something nothing
+// moves; or never
+pub const SettleRule = extern struct {
     settle: u32, // Settle
     delay: f32, // s
     speed: f32, // m/s
     spin: f32, // rad/s
-    ground: bool, // false: the wheels go through it, as RBR's cones and signs
 };
 
 pub const Settle = enum(u32) { never = 0, after = 1 }; // never: delay, speed and spin are not read
@@ -391,7 +411,7 @@ fn buildProps(props: *world_model.Props, models: []const PropModel, placements: 
     const arena = props.memory.allocator();
     props.models = arena.alloc(world_model.PropModel, models.len) catch return false;
     for (props.models, models) |*model, given| {
-        model.* = .{ .body = copyBody(given.body, arena) catch return false, .settle = settleOf(given) catch return false, .ground = given.ground };
+        model.* = .{ .body = copyBody(given.body, arena) catch return false, .settle = settleOf(given.settle) catch return false, .ground = given.ground };
     }
     props.model_of = arena.alloc(u32, placements.len) catch return false;
     props.placements = arena.alloc(body_model.State, placements.len) catch return false;
@@ -407,7 +427,7 @@ fn buildProps(props: *world_model.Props, models: []const PropModel, placements: 
     return true;
 }
 
-fn settleOf(given: PropModel) !world_model.Settle {
+fn settleOf(given: SettleRule) !world_model.Settle {
     switch (std.enums.fromInt(Settle, given.settle) orelse return error.InvalidProp) {
         .never => return .never,
         .after => {

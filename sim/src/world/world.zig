@@ -75,6 +75,8 @@ pub const Free = struct {
     body: FreeBody,
     state: body_model.State,
     files: std.heap.ArenaAllocator, // holds the hull
+    settle: Settle = .never, // a solid body's, as a prop's; it sleeps in its slot
+    rest: Rest = .{},
 
     fn contactBody(free: *Free) contact.Body {
         return .of(free.body.rigid(), free.body.hull, &free.state, .free);
@@ -99,8 +101,27 @@ pub const PropModel = struct { body: FreeBody, settle: Settle, ground: bool };
 // Or never: once woken it keeps its slot
 pub const Settle = union(enum) {
     never,
-    after: struct { delay: f32, speed: f32, spin: f32 },
+    after: Rule,
+
+    pub const Rule = struct { delay: f32, speed: f32, spin: f32 };
+
+    fn slow(rule: Rule, state: body_model.State) bool {
+        return vec.dot(state.velocity, state.velocity) < rule.speed * rule.speed and vec.dot(state.angular_velocity, state.angular_velocity) < rule.spin * rule.spin;
+    }
+
+    // a push that would move the body faster than it may move asleep wakes it: a hit, or a body's weight on it, not
+    // the jitter of one resting against it. One that never sleeps again wakes on any push
+    fn wakes(settle: Settle, mass: f32, impulse: f32) bool {
+        return switch (settle) {
+            .never => impulse > 0,
+            .after => |rule| impulse / mass > rule.speed,
+        };
+    }
 };
+
+// a solid body's sleep: how long it has been still, and whether it sleeps where it lies. Asleep it neither falls nor
+// moves and is fixed to every other body
+pub const Rest = struct { still: f32 = 0, asleep: bool = false };
 
 // where a level prop is: asleep where the level placed it, asleep at a pose it was moved to, or awake in a slot.
 // Asleep it has no motion and is a static to every body
@@ -148,6 +169,7 @@ const Kind = std.meta.Tag(Slot);
 const d3_size = pack.packedSize(force.State);
 const dr1_size = pack.packedSize(dr1_car.State);
 const free_size = pack.packedSize(body_model.State);
+const solid_size = free_size + pack.packedSize(Rest);
 const prop_size = pack.packedSize(PropSlot);
 pub const max_slot_size: u32 = 1 + @max(d3_size, dr1_size, free_size, prop_size); // its kind, then its state
 const moved_size = 4 + free_size; // a moved prop in the snapshot: its index, its pose
@@ -157,7 +179,8 @@ fn stateSize(slot: Slot) u32 {
         .open => 0,
         .d3 => d3_size,
         .dr1 => dr1_size,
-        .free, .hosted => free_size,
+        .free => solid_size,
+        .hosted => free_size,
         .prop => prop_size,
     };
 }
@@ -280,7 +303,7 @@ pub const World = struct {
         return switch (slot.*) {
             .open, .dr1 => null,
             .d3 => |*d3| if (d3.car.hull) |hull| .of(d3.car.rigid(), hull, &d3.state.body, .car) else null,
-            .free => |*free| free.contactBody(),
+            .free => |*free| if (free.rest.asleep) free.contactBody().fixed() else free.contactBody(),
             .hosted => |*hosted| .of(hosted.body.rigid(), hosted.body.hull, &hosted.state, .car),
             .prop => |*prop| .of(world.propModel(prop.index).body.rigid(), world.propModel(prop.index).body.hull, &prop.state, .prop),
         };
@@ -360,13 +383,26 @@ pub const World = struct {
         };
     }
 
-    // a push that would move the prop faster than it may move asleep wakes it: a hit, or a body's weight on it, not
-    // the jitter of one resting against it. One that never sleeps again wakes on any push
     fn wakes(world: *const World, index: u32, impulse: f32) bool {
         const model = world.propModel(index);
-        return switch (model.settle) {
-            .never => impulse > 0,
-            .after => |rule| impulse / model.body.mass > rule.speed,
+        return model.settle.wakes(model.body.mass, impulse);
+    }
+
+    // a solid body asleep in the slot that the push wakes; true: it woke
+    fn wakeSolid(world: *World, slot: usize, impulse: f32) bool {
+        const free = switch (world.slots[slot]) {
+            .free => |*free| free,
+            else => return false,
+        };
+        if (!free.rest.asleep or !free.settle.wakes(free.body.mass, impulse)) return false;
+        free.rest = .{};
+        return true;
+    }
+
+    fn asleepSolid(world: *const World, slot: usize) bool {
+        return switch (world.slots[slot]) {
+            .free => |free| free.rest.asleep,
+            else => false,
         };
     }
 
@@ -391,8 +427,7 @@ pub const World = struct {
             .after => |rule| rule,
         };
         const state = prop.state;
-        const slow = vec.dot(state.velocity, state.velocity) < rule.speed * rule.speed and vec.dot(state.angular_velocity, state.angular_velocity) < rule.spin * rule.spin;
-        prop.still = if (slow and world.room.rested[slot]) prop.still + dt else 0;
+        prop.still = if (Settle.slow(rule, state) and world.room.rested[slot]) prop.still + dt else 0;
         if (prop.still <= rule.delay) return;
         var pose = state;
         pose.velocity = @splat(0);
@@ -400,6 +435,20 @@ pub const World = struct {
         world.props.places[prop.index] = .{ .asleep = pose };
         world.boxSleeper(prop.index);
         world.slots[slot] = .open;
+    }
+
+    // a solid body that has kept still long enough on something nothing moves sleeps where it lies, keeping its slot
+    fn settleSolid(world: *World, slot: usize, dt: f32) void {
+        const free = &world.slots[slot].free;
+        const rule = switch (free.settle) {
+            .never => return,
+            .after => |rule| rule,
+        };
+        free.rest.still = if (Settle.slow(rule, free.state) and world.room.rested[slot]) free.rest.still + dt else 0;
+        if (free.rest.still <= rule.delay) return;
+        free.state.velocity = @splat(0);
+        free.state.angular_velocity = @splat(0);
+        free.rest = .{ .asleep = true };
     }
 
     // a D3 car at rest at the pose in an open slot; the slot owns files
@@ -516,14 +565,17 @@ pub const World = struct {
             .open => {},
             .d3 => |*d3| sim_model.stepD3Vehicle(d3.car, &d3.state, &world.level, input, dt),
             .dr1 => |*dr1| if (world.level.track) |*track| dr1.game.step(dr1.car, track, input, dt), // DR1 needs a mesh
-            .free => |*free| free.fall(dt),
+            .free => |*free| if (!free.rest.asleep) free.fall(dt),
             .prop => |*prop| prop.fall(dt),
             .hosted => {},
         };
         world.collideSolid(dt);
         for (world.slots, 0..) |*slot, slot_index| switch (slot.*) {
             .open, .d3, .dr1, .hosted => {},
-            .free => |*free| free.move(dt),
+            .free => |*free| if (!free.rest.asleep) {
+                free.move(dt);
+                world.settleSolid(slot_index, dt);
+            },
             .prop => |*prop| {
                 prop.move(dt);
                 world.settle(slot_index, dt);
@@ -563,7 +615,11 @@ pub const World = struct {
             hits = solver.solve(bodies[0 .. count + 1], pairs, dt, world.room.scratch, world.room.hits);
             var woke = false;
             for (hits) |hit| {
-                if (hit.second < moving or hit.second >= count) continue;
+                if (hit.second < moving) {
+                    if (world.wakeSolid(slot_of[hit.first], hit.impulse) or world.wakeSolid(slot_of[hit.second], hit.impulse)) woke = true;
+                    continue;
+                }
+                if (hit.second >= count) continue;
                 const index = world.room.sleeper_of[hit.second - moving];
                 if (world.props.places[index] != .awake and world.wakes(index, hit.impulse) and world.wake(index, dt)) woke = true;
             }
@@ -574,7 +630,8 @@ pub const World = struct {
         world.level_hit_count = 0;
         @memset(world.room.rested, false);
         for (hits) |hit| {
-            if (hit.second >= moving) world.room.rested[slot_of[hit.first]] = true; // the level or a sleeping prop
+            // the level, a sleeping prop or a solid body asleep
+            if (hit.second >= moving or world.asleepSolid(slot_of[hit.second])) world.room.rested[slot_of[hit.first]] = true;
             if (hit.second == count) {
                 world.level_hits[world.level_hit_count] = .{ .slot = slot_of[hit.first], .impulse = hit.impulse, .speed = hit.speed, .point = hit.point, .normal = hit.normal };
                 world.level_hit_count += 1;
@@ -647,7 +704,11 @@ pub const World = struct {
             .open => {},
             .d3 => |*d3| pack.move(&d3.state, cursor, .save),
             .dr1 => |*dr1| pack.move(&dr1.game.state, cursor, .save),
-            .free, .hosted => |*free| pack.move(&free.state, cursor, .save),
+            .free => |*free| {
+                pack.move(&free.state, cursor, .save);
+                pack.move(&free.rest, cursor, .save);
+            },
+            .hosted => |*hosted| pack.move(&hosted.state, cursor, .save),
             .prop => |*prop| pack.move(prop, cursor, .save),
         }
     }
@@ -672,7 +733,10 @@ pub const World = struct {
                 .open => slot.* = .open,
                 .d3 => pack.move(&slot.d3.state, &cursor, .load),
                 .dr1 => pack.move(&slot.dr1.game.state, &cursor, .load),
-                .free => pack.move(&slot.free.state, &cursor, .load),
+                .free => {
+                    pack.move(&slot.free.state, &cursor, .load);
+                    pack.move(&slot.free.rest, &cursor, .load);
+                },
                 .hosted => pack.move(&slot.hosted.state, &cursor, .load),
                 .prop => {
                     var prop: PropSlot = undefined;
@@ -710,7 +774,8 @@ pub const World = struct {
                 .open => 0,
                 .d3 => d3_size,
                 .dr1 => dr1_size,
-                .free, .hosted => free_size,
+                .free => solid_size,
+                .hosted => free_size,
                 .prop => prop_size,
             };
             if (end - cursor < size) return false;
@@ -719,7 +784,8 @@ pub const World = struct {
                 .open => true,
                 .d3 => pack.fits(force.State, &cursor),
                 .dr1 => pack.fits(dr1_car.State, &cursor),
-                .free, .hosted => pack.fits(body_model.State, &cursor),
+                .free => pack.fits(body_model.State, &cursor) and pack.fits(Rest, &cursor),
+                .hosted => pack.fits(body_model.State, &cursor),
                 .prop => pack.fits(PropSlot, &cursor) and world.claim(std.mem.readInt(u32, state_start[0..4], .little)),
             };
             if (!fits) return false; // an enum's bytes name no tag
