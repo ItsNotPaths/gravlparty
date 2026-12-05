@@ -200,6 +200,8 @@ pub const World = struct {
         bodies: []contact.Body,
         slot_of: []u32,
         sleeper_of: []u32, // a sleeping prop's body: its prop
+        sleeper_boxes: [][2]V3, // per prop, its box where it sleeps; kept as it sleeps, set on a restore
+        reaches: [][2]V3, // per moving body, the box it can reach in this step
         rested: []bool, // per slot, pushed off the level or a sleeping prop in the last solve
         copies: []body_model.State,
         before: []body_model.State, // the moving bodies' states before a solve that woke a prop
@@ -216,6 +218,8 @@ pub const World = struct {
                 .bodies = try arena.alloc(contact.Body, bodies),
                 .slot_of = try arena.alloc(u32, slot_count),
                 .sleeper_of = try arena.alloc(u32, prop_count),
+                .sleeper_boxes = try arena.alloc([2]V3, prop_count),
+                .reaches = try arena.alloc([2]V3, moving),
                 .rested = try arena.alloc(bool, slot_count),
                 .copies = try arena.alloc(body_model.State, slot_count),
                 .before = try arena.alloc(body_model.State, slot_count),
@@ -257,6 +261,18 @@ pub const World = struct {
         world.props.memory.deinit();
         world.props = props;
         world.room = room;
+        world.boxAllSleepers();
+    }
+
+    // the box a sleeping prop fills where it sleeps, for the scans of who can reach it
+    fn boxSleeper(world: *World, index: u32) void {
+        const pose = world.sleepingPose(index) orelse return;
+        const model = world.propModel(index);
+        world.room.sleeper_boxes[index] = contact.reachBox(.of(model.body.rigid(), model.body.hull, pose, .prop), 0);
+    }
+
+    fn boxAllSleepers(world: *World) void {
+        for (0..world.props.places.len) |index| world.boxSleeper(@intCast(index));
     }
 
     // a slot's body in the pairs: a D3 car with a hull, a solid body, an awake prop
@@ -286,15 +302,15 @@ pub const World = struct {
     // after bodies[0..count]: the sleeping props that a moving one of bodies[0..moving] can reach in the next step,
     // as bodies nothing moves; the new count
     fn gatherSleepers(world: *World, bodies: []contact.Body, moving: usize, count: usize, dt: f32) usize {
+        const reaches = world.room.reaches[0..moving];
+        for (reaches, bodies[0..moving]) |*reach, body| reach.* = contact.reachBox(body, dt);
         var next = count;
-        for (0..world.props.places.len) |index| {
+        for (world.room.sleeper_boxes, 0..) |box, index| {
             const pose = world.sleepingPose(@intCast(index)) orelse continue;
-            const model = world.propModel(@intCast(index));
-            const sleeper = contact.Body.of(model.body.rigid(), model.body.hull, pose, .prop).fixed();
-            const box = contact.reachBox(sleeper, dt);
-            for (bodies[0..moving]) |body| {
-                if (!contact.overlaps(contact.reachBox(body, dt), box)) continue;
-                bodies[next] = sleeper;
+            for (reaches) |reach| {
+                if (!contact.overlaps(reach, box)) continue;
+                const model = world.propModel(@intCast(index));
+                bodies[next] = contact.Body.of(model.body.rigid(), model.body.hull, pose, .prop).fixed();
                 world.room.sleeper_of[next - count] = @intCast(index);
                 next += 1;
                 break;
@@ -323,7 +339,9 @@ pub const World = struct {
             best = .{ .fraction = face.fraction, .point = point, .normal = face.normal, .velocity = body_model.pointVelocity(body.state.*, point), .on = .{ .slot = @intCast(slot_index) } };
         }
         if (!world.standsOn(caster, .prop)) return best;
-        for (0..world.props.places.len) |index| {
+        const reach: [2]V3 = .{ @min(from, to), @max(from, to) };
+        for (world.room.sleeper_boxes, 0..) |box, index| {
+            if (!contact.overlaps(reach, box)) continue;
             const pose = world.sleepingPose(@intCast(index)) orelse continue;
             const model = world.propModel(@intCast(index));
             if (!model.ground) continue;
@@ -380,6 +398,7 @@ pub const World = struct {
         pose.velocity = @splat(0);
         pose.angular_velocity = @splat(0);
         world.props.places[prop.index] = .{ .asleep = pose };
+        world.boxSleeper(prop.index);
         world.slots[slot] = .open;
     }
 
@@ -481,6 +500,7 @@ pub const World = struct {
                 pose.velocity = @splat(0);
                 pose.angular_velocity = @splat(0);
                 world.props.places[prop.index] = .{ .asleep = pose };
+                world.boxSleeper(prop.index);
             },
         }
         world.slots[slot] = .open;
@@ -671,6 +691,7 @@ pub const World = struct {
             pack.move(&pose, &cursor, .load);
             world.props.places[index] = .{ .asleep = pose };
         }
+        world.boxAllSleepers();
         return true;
     }
 
