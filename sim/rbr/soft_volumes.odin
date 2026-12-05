@@ -114,17 +114,20 @@ soft_touch :: proc(probe: Soft_Box, shape: Soft_Shape) -> (touch: Soft_Touch, to
 		// the original took the touch point less the box's centre: the same way unless the centres meet
 		touch.push = clamp(0.5 * weight, 0, 1) * SOFT_PUSH * unit_or_up(probe.centre - volume.centre)
 	case Soft_Sphere:
-		// the probe grown by the radius, without rounded corners; no push, only the drag
+		// the probe grown by the radius, without rounded corners; no push, only the drag. How near is the nearest
+		// axis's share: the original took the largest, so a bush level with the car on one axis was fully deep however
+		// far off it sat on the others
 		offset := volume.centre - probe.centre
 		along: [3]f32
 		deep := true
 		farthest := 0
+		touch.fraction = 1
 		for axis, index in probe.axes {
 			along[index] = abs(linalg.dot(offset, axis))
 			room := probe.half_sizes[index] + volume.radius
 			if along[index] >= room do return
 			deep &&= probe.half_sizes[index] - along[index] > volume.radius
-			touch.fraction = max(touch.fraction, 1 - along[index] / room)
+			touch.fraction = min(touch.fraction, 1 - along[index] / room)
 			if along[index] > along[farthest] do farthest = index
 		}
 		if deep {

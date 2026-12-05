@@ -71,3 +71,19 @@ entering_a_spectator_area_is_reported_once_each_time :: proc(test: ^testing.T) {
 	testing.expect_value(test, events.count, 2)
 	for event in events.list[:events.count] do testing.expect_value(test, event, sim.Event(sim.Spectator_Area_Entered{0}))
 }
+
+// a bush at the probe's front edge, level with the car across and in height, drags less than one well inside
+@(test)
+a_soft_sphere_at_the_edge_drags_less :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	drag_at :: proc(bush: [3]f32) -> f32 {
+		level := soft_level(sim.Soft_Volume{sim.Soft_Sphere{bush, 1.5}, false})
+		events: sim.Events
+		state := car_at({0, 0, 0})
+		state.body.velocity = {0, 5, 0}
+		push, _ := sim.soft_push(level, &state, &events)
+		return linalg.length(push)
+	}
+	edge, inside := drag_at({0, 3.4, 0}), drag_at({0, 1, 0})
+	testing.expectf(test, edge > 0 && edge < inside, "edge %v, inside %v", edge, inside)
+}
