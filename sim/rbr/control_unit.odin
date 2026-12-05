@@ -198,24 +198,26 @@ change_gear :: proc(
 	change: Gear_Change,
 	road_speed: f32,
 ) {
-	wanted := state.wanted
+	wanted: Gear
+	hold: f32
 	switch requested in change {
 	case Keep_Gear:
 		return
 	case Shift_Up:
-		wanted = gear_above(drivetrain, state.wanted)
+		wanted, hold = gear_above(drivetrain, state.wanted), unit.up_hold
 	case Shift_Down:
 		if refuses_downshift(assists, engine, drivetrain, drive, road_speed) do return
-		wanted = gear_below(state.wanted)
+		wanted, hold = gear_below(state.wanted), unit.down_hold
 	case Select_Gear:
 		wanted = requested.gear
 		if _, engaged := gear_ratio(drivetrain, wanted); !engaged do wanted = Neutral{}
+		// The original held a selected gear for the downshift time even going up.
+		hold = gear_rank(wanted) > gear_rank(state.wanted) ? unit.up_hold : unit.down_hold
 	}
-	if wanted == state.wanted do return
+	// as in the original, a shift past either end or to the gear already wanted still holds and cuts the engine
 	_, reverse := wanted.(Reverse)
 	if .Automatic_Gears in assists do state.reversing = reverse
-	// The original held a selected gear for the downshift time even going up.
-	set_gear(state, wanted, gear_rank(wanted) > gear_rank(state.wanted) ? unit.up_hold : unit.down_hold)
+	set_gear(state, wanted, hold)
 }
 
 set_gear :: proc(state: ^Control_Unit_State, wanted: Gear, hold: f32) {
