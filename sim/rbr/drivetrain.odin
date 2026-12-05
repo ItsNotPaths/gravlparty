@@ -5,12 +5,11 @@ import "core:math"
 // (hole drivetrain :tags (physics powertrain) :sev unchecked :needs (engine)) ported: gears and shifting, clutch, differentials, brakes, starter; a parts graph in place of the original's solve; the shift timer, brakes, starter and its battery drain checked against the original, the four wheel solve (clutch out) checked before the parts graph; gears jump out past their torque; gears wear as they go in and as the clutch grips again; ledger: ledger/drivetrain.txt
 
 // Every spinning part is a body with its own inertia. The engine turns the gearbox's input shaft through the clutch,
-// the gear in mesh turns the output shaft once its synchro has brought the two to speed, the final drive turns the centre differential's carrier, which splits to
+// the gear in mesh turns the output shaft, the final drive turns the centre differential's carrier, which splits to
 // the front and rear carriers, each splitting to its two side gears, each turning its wheel through a half shaft.
 // With one axle driven the final drive turns that axle's carrier and the other axle's wheels roll free.
 // Each link is a row the solve holds at no relative speed: gear meshes, the differentials' carrier at the mean of
-// its sides and the half shafts rigid; the synchros, the clutch, the differentials' plates and the brakes up to
-// their torque.
+// its sides and the half shafts rigid; the clutch, the differentials' plates and the brakes up to their torque.
 // The rigid links and the gripping ones are solved together exactly; a link past its torque slips at it.
 //
 // The original solved the wheels and differentials as a 4 x 4 system, switched stuck wheels and locked
@@ -66,9 +65,7 @@ Drivetrain :: struct {
 	forward:        [MAX_FORWARD_GEARS]f32,
 	forward_gears:  int,
 	final_ratio:    f32, // final drive over the drop gear
-	// kg m2, the gearbox input shaft. RBR's 0.1 is heavy for one: in first it outweighs the four wheels five times
-	// over, and since the synchros give its spin back at every gear going in, cars run faster than in the original,
-	// which threw that spin away; kept as RBR's
+	// kg m2, the gearbox input shaft; RBR's 0.1 is heavy for one, see sync_input_shaft
 	input_inertia:  f32,
 	output_inertia: f32, // kg m2, the gearbox output shaft
 	carrier_inertia:   f32, // kg m2, each differential's carrier; RBR's data has none
@@ -149,7 +146,6 @@ Drivetrain_State :: struct {
 	gear:               Gear, // engaged; neutral between gears
 	shift:              Maybe(Shift),
 	last_engine_torque: f32, // N m, for the two step mean
-	syncing:            Maybe(f32), // N s the synchro has passed bringing the gear to speed so far
 	clutch_slipping:    bool,
 	wear_seed:          u32, // the original's generator for gear wear
 }
@@ -182,11 +178,6 @@ Wheel_Drag :: struct {
 
 // The original took 1.05 of the engine's torque, with no reason given, averaged over the last two steps.
 ENGINE_TORQUE_GAIN :: 1.05
-// tune: N m at the input shaft a synchro drags it to the gear's speed with; RBR had no synchros, its clutch took the
-// speed jump
-SYNCHRO_TORQUE :: 400
-// rad/s between the input shaft and the gear under which the gear is in
-MESHED_SPEED :: 1e-2
 // a plate differential's lock fades in as its input shaft turns between these speeds, so it is open at a standstill
 PLATE_LOCK_FROM :: 1.0 // rad/s
 PLATE_LOCK_FULL :: 2.0 // rad/s
@@ -234,7 +225,7 @@ rest_drivetrain :: proc(engine_speed: f32) -> Drivetrain_State {
 WEAR_SEED :: 0x130807
 WEAR_SCALE :: 0.0005
 
-// a gear taking a jolt: going in through its synchro, or the clutch gripping again
+// a gear taking a jolt: going in, or the clutch gripping again
 Gear_Lock :: struct {
 	slot:    int,
 	impulse: f32, // N s
@@ -304,6 +295,7 @@ step_drivetrain :: proc(
 	spin_up: [Corner]f32,
 	lock: Maybe(Gear_Lock),
 ) {
+	before := state.gear
 	// a broken gearbox stops a shift under way where it is, as the original did
 	if health.gearbox do shift_gears(drivetrain, state, controls.gear, step)
 	inertia := part_inertia(drivetrain, engine_inertia)
@@ -318,11 +310,12 @@ step_drivetrain :: proc(
 	// the clutch first, for the torque through it
 	add_link(&links, geared_row(.Engine, .Input, 1), Capped{(1 - controls.clutch) * health.clutch * drivetrain.clutch})
 	ratio, engaged := gear_ratio(drivetrain, state.gear)
-	meshed := false
+	went_in := engaged && before != state.gear
+	// the original's jolt: what the engine and input shaft would take to jump to the gear's speed
+	jump := (drivetrain.input_inertia + engine_inertia) * (ratio * state.speeds[.Output] - state.speeds[.Engine])
 	if engaged {
-		mesh := geared_row(.Input, .Output, ratio)
-		meshed = abs(row_speed(mesh, state.speeds)) <= MESHED_SPEED
-		add_link(&links, mesh, meshed ? Rigid{} : Capped{SYNCHRO_TORQUE})
+		sync_input_shaft(&state.speeds, ratio)
+		add_link(&links, geared_row(.Input, .Output, ratio), Rigid{})
 	}
 	add_link(&links, geared_row(.Output, CARRIER_PARTS[driving_differential(drivetrain.driven)], drivetrain.final_ratio), Rigid{})
 	for differential, position in drivetrain.differentials {
@@ -356,19 +349,14 @@ step_drivetrain :: proc(
 	slot, has_slot := gear_slot(state.gear)
 	clutch_slipping := grips[0] != .Gripping
 	if engaged && has_slot {
-		// the mesh is the link after the clutch
-		if !meshed do state.syncing = (state.syncing.? or_else 0) + impulses[1]
-		if synced, was_syncing := state.syncing.?; meshed && was_syncing {
-			lock = Gear_Lock{slot, synced}
-			state.syncing = nil
-		} else if meshed && state.clutch_slipping && !clutch_slipping {
+		if went_in {
+			lock = Gear_Lock{slot, jump}
+		} else if state.clutch_slipping && !clutch_slipping {
 			lock = Gear_Lock{slot, impulses[0]}
 		}
 		through := -impulses[0] / step
 		held := health.gears * health.gear_wear[slot]
 		if through < held * drivetrain.gear_torque_least || through > held * drivetrain.gear_torque_most do state.gear = Neutral{}
-	} else {
-		state.syncing = nil
 	}
 	state.clutch_slipping = clutch_slipping
 	for corner in Corner {
@@ -390,6 +378,16 @@ mean_row :: proc(carrier: Part, sides: [2]Part) -> (row: [Part]f32) {
 	row[sides[0]] = -0.5
 	row[sides[1]] = -0.5
 	return row
+}
+
+// RBR's model, not a gearbox's: the input shaft takes the gear's speed for free, its spin thrown away, and the clutch
+// then brings the engine to it. A real synchro would hand that spin to the wheels, but RBR's input shaft is heavy
+// (0.1 kg m2, 21 at the wheels in first, five times the wheels) and its acceleration in first was tuned on it: with
+// synchros the shaft kicks the wheels at every gear going in (to 18 rad/s at a launch) and the cars ran 20 m ahead of
+// RBR's in 4 s of scripted driving on every surface; a lighter shaft pulled harder in first instead. With this, 1 to
+// 2 m (rbr-native behave, against the old solve).
+sync_input_shaft :: proc(speeds: ^[Part]f32, ratio: f32) {
+	speeds[.Input] = ratio * speeds[.Output]
 }
 
 part_inertia :: proc(drivetrain: Drivetrain, engine_inertia: f32) -> (inertia: [Part]f32) {
