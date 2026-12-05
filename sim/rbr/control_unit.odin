@@ -2,7 +2,7 @@ package sim
 
 import "core:math"
 
-// (hole control-unit :tags (physics powertrain) :sev unchecked :needs (drivetrain)) ported: driver aids, automatic gearbox, auto clutch, rev limiter and shift cut, differential lock maps, handbrake release; ledger: ledger/control_unit.txt
+// (hole control-unit :tags (physics powertrain) :sev unchecked :needs (drivetrain)) ported: driver aids, automatic gearbox, auto clutch, rev limiter and shift cut, differential lock maps, handbrake release; the lock maps, auto clutch and downshift guard checked against the original, the automatic gearbox and rev limiter not; ledger: ledger/control_unit.txt
 
 // The car's electronics between the driver and the powertrain: the assists, the automatic gearbox, the rev limiter
 // and the maps that set each differential's lock from the pedals and the speed.
