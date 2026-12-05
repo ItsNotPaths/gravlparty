@@ -28,9 +28,11 @@ Gas :: struct {
 	volume:      f32, // m3
 }
 
-// air; the original compressed and expanded with 1.5 and capped flow with 1.4, so a vent never settled at the
-// outside pressure. Both use 1.4 here.
+// Air's index caps a vent's flow and fills the cylinders, as in the original.
 ADIABATIC_INDEX :: 1.4
+// The original's, not air's 1.4: a held gas squeezes and expands with it, and the turbo maps were tuned against it.
+// So a vent does not settle exactly at the outside pressure.
+SQUEEZE_INDEX :: 1.5
 
 // what an emptied gas keeps, so pressure and temperature stay defined
 GAS_TRACE :: 1e-5
@@ -60,7 +62,7 @@ remove_gas :: proc(gas: ^Gas, mass: f32, gas_constant: f32) {
 		return
 	}
 	left := gas.mass - mass
-	gas.pressure *= math.pow(left / gas.mass, ADIABATIC_INDEX)
+	gas.pressure *= math.pow(left / gas.mass, SQUEEZE_INDEX)
 	gas.mass = left
 	gas.temperature = gas_temperature(gas^, gas_constant)
 }
@@ -81,7 +83,7 @@ merge_gas :: proc(gas: ^Gas, other: Gas, gas_constant: f32) {
 	total := gas.mass + other.mass
 	mixed := (other.temperature * other.mass + gas.temperature * gas.mass) / total
 	both_volumes := gas.volume + other.volume
-	squeeze := math.pow(both_volumes / gas.volume, ADIABATIC_INDEX)
+	squeeze := math.pow(both_volumes / gas.volume, SQUEEZE_INDEX)
 	gas.pressure = squeeze * total * gas_constant * mixed / both_volumes
 	gas.mass = total
 	gas.temperature = gas_temperature(gas^, gas_constant)

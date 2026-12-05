@@ -59,9 +59,9 @@ IDLE_TURBINE_EFFICIENCY :: 0.5
 // Both manifolds start a little over the atmosphere, so the exhaust can start the turbine.
 REST_MANIFOLD_PRESSURE :: 110300.0 // Pa
 
-// Temperature over pressure exponent of an adiabatic compression. The original used 1/4 (two square roots)
-// where air's is 0.286; the gas helpers already use air's index, so the machines do too.
-ISENTROPIC_EXPONENT :: (ADIABATIC_INDEX - 1) / ADIABATIC_INDEX
+// Temperature over pressure exponent of an adiabatic compression: the original's 1/4 (two square roots), not air's
+// 0.286, as its turbo maps were tuned against it.
+ISENTROPIC_EXPONENT :: 0.25
 
 rest_turbo :: proc(turbo: Turbo) -> Turbo_State {
 	gas := Gas {

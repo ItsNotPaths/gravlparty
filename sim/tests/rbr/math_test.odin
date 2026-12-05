@@ -38,15 +38,16 @@ fresh :: proc() -> sim.Gas {
 	return gas
 }
 
-// asked for more than can leave, a vent stops where the inside meets the outside pressure
+// asked for more than can leave, a vent stops a little under the outside pressure (the original's two indices)
+// and lets nothing more out
 @(test)
-vent_settles_at_outside_pressure :: proc(test: ^testing.T) {
+vent_settles_just_under_outside_pressure :: proc(test: ^testing.T) {
 	gas := fresh()
 	outside := gas.pressure / 3
 	moved := sim.vent_gas(&gas, 1, outside, AIR)
 	testing.expect(test, moved > 0 && moved < 0.01)
-	testing.expect(test, close(gas.pressure, outside))
-	testing.expect_value(test, sim.vent_gas(&gas, 1, outside * 2, AIR), 0)
+	testing.expectf(test, gas.pressure < outside && gas.pressure > 0.9 * outside, "%v Pa against %v", gas.pressure, outside)
+	testing.expect_value(test, sim.vent_gas(&gas, 1, outside, AIR), 0)
 }
 
 // taking mass out conserves it and keeps the gas law; taking all of it leaves a trace, not a hole

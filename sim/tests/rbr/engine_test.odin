@@ -279,8 +279,8 @@ intake_leak_loses_boost :: proc(test: ^testing.T) {
 }
 
 @(test)
-ideal_compressor_heats_air_adiabatically :: proc(test: ^testing.T) {
-	expected := sim.AMBIENT_AIR_TEMPERATURE * math.pow(f32(2), f32(0.4 / 1.4))
+ideal_compressor_heats_air_as_the_original :: proc(test: ^testing.T) {
+	expected := sim.AMBIENT_AIR_TEMPERATURE * math.pow(f32(2), f32(0.25))
 	testing.expectf(test, abs(sim.compressor_outlet(2, 1) - expected) < 0.01, "%v K against %v", sim.compressor_outlet(2, 1), expected)
 	// a real compressor wastes the rest as heat
 	testing.expect(test, sim.compressor_outlet(2, 0.7) > expected)
