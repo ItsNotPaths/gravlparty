@@ -124,3 +124,28 @@ a_swinging_door_meets_the_ground_never_its_own_car :: proc(test: ^testing.T) {
 		sim.end_world(link, context.temp_allocator)
 	}
 }
+
+// A wheel's cast that lands on a torn off part reads the level's body material: the part has no surface of its own.
+@(test)
+a_cast_on_a_torn_off_part_reads_the_body_material :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	ground := [?]sim.Ground_Triangle {
+		{corners = {{-200, -200, 0}, {200, -200, 0}, {200, 200, 0}}},
+		{corners = {{-200, -200, 0}, {200, 200, 0}, {-200, 200, 0}}},
+	}
+	maps := make([]sim.Surface_Map, 1, context.temp_allocator)
+	materials := [2]sim.Material{{kind = .Gravel, response = sim.Bounce{}}, {kind = .Tarmac, response = sim.Bounce{}}}
+	level := sim.Level{ground = ground[:], ground_grid = sim.build_ground_grid(ground[:], context.temp_allocator), surface_maps = maps, materials = materials[:], body_material = 1}
+	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]f32{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = cube_hull(test, {})}
+	car.hinges[.Door_Left] = {axis = {0, 0, 1}, point = {-3, 0, 0}, lever = {0, -0.5, 0}, rest = 1, mass = 20, hull = cube_hull(test, {})}
+	state := sim.Car_State{body = {position = {0, 0, 50}, orientation = 1}}
+	link, started := sim.start_world(car, level, state.body, context.temp_allocator)
+	if !testing.expect(test, started) do return
+	defer sim.end_world(link, context.temp_allocator)
+	state.hinges[.Door_Left].phase = .Torn_Off
+	sim.throw_torn_parts(&link, car, &state)
+
+	hit, _, found := sim.world_cast(level, link, {-3, -0.5, 60}, {-3, -0.5, 40})
+	testing.expect(test, found)
+	testing.expectf(test, hit.surfaces == {1, 1} && hit.point.z > 45, "met %v at %v", hit.surfaces, hit.point)
+}

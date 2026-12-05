@@ -82,20 +82,24 @@ world_cast :: proc(level: Level, link: World_Link, start, end: [3]f32) -> (neare
 	cast_ok := gravlparty.world_cast_for_slot(link.world, CAR_SLOT, &from, &to, &face, &found)
 	assert(cast_ok)
 	if !found do return
-	prop := face.index
-	switch face.on {
+	surfaces, blend := face_surfaces(level, link, face.on, face.index, face.point)
+	return {face.fraction, face.point, face.normal, surfaces, blend}, face.velocity, true
+}
+
+// The surfaces of what a cast or a touch met, at point: the ground's with their blend, a prop's material, or the
+// level's body material for a slot's body that is no prop (the car's own slot is never met).
+@(private = "file")
+face_surfaces :: proc(level: Level, link: World_Link, on: gravlparty.Cast_On, index: u32, point: [3]f32) -> (surfaces: [2]u8, blend: f32) {
+	prop := index
+	switch on {
 	case .Level:
-		triangle := level.ground[link.ground_of[face.index]]
-		surfaces, blend := ground_surfaces_at(level, triangle, face.point)
-		return {face.fraction, face.point, face.normal, surfaces, blend}, face.velocity, true
+		return ground_surfaces_at(level, level.ground[link.ground_of[index]], point)
 	case .Slot:
-		// the car's own slot is never its ground: an awake prop's
-		held := gravlparty.world_slot_prop(link.world, face.index, &prop)
-		assert(held)
+		if !gravlparty.world_slot_prop(link.world, index, &prop) do return {level.body_material, level.body_material}, 0
 	case .Prop:
 	}
 	material := level.prop_shapes[level.props[prop].shape].material
-	return {face.fraction, face.point, face.normal, {material, material}, 0}, face.velocity, true
+	return {material, material}, 0
 }
 
 @(private = "file")
@@ -188,7 +192,6 @@ throw_torn_parts :: proc(link: ^World_Link, car: Car, state: ^Car_State) {
 }
 
 MOST_PART_TOUCHES :: 32 // a step, per part; the rest are not felt
-BODY_BOUNCE :: Bounce{} // a torn part or another car carries no material here: a dead touch
 
 // Each swinging part meets the world where it hangs on the car: the ground, the props and the other bodies, never
 // its own car; its hinge takes each touch.
@@ -223,19 +226,8 @@ touch_hinges :: proc(link: World_Link, level: Level, car: Car, state: ^Car_State
 // What a touch met bounces it as its surface does; a surface that gives, as brush, is passed through.
 @(private = "file")
 touch_bounce :: proc(level: Level, link: World_Link, touch: gravlparty.Touch) -> (bounce: Bounce, solid: bool) {
-	material: u8
-	prop := touch.index
-	switch touch.on {
-	case .Level:
-		surfaces, blend := ground_surfaces_at(level, level.ground[link.ground_of[touch.index]], touch.point)
-		material = surfaces[blend >= 0.5 ? 1 : 0]
-	case .Slot:
-		if !gravlparty.world_slot_prop(link.world, touch.index, &prop) do return BODY_BOUNCE, true
-		material = level.prop_shapes[level.props[prop].shape].material
-	case .Prop:
-		material = level.prop_shapes[level.props[prop].shape].material
-	}
-	return level.materials[material].response.(Bounce)
+	surfaces, blend := face_surfaces(level, link, touch.on, touch.index, touch.point)
+	return level.materials[surfaces[blend >= 0.5 ? 1 : 0]].response.(Bounce)
 }
 
 // Where a world slot's body is now: a part torn off.

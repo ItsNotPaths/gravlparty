@@ -31,19 +31,20 @@ Controls :: struct {
 
 // The stage as plain data the host keeps.
 Level :: struct {
-	ground:       []Ground_Triangle, // the stage's own first, then the fixed props'
-	stage_ground: int, // how many of ground are the stage's own
-	ground_grid:  Box_Grid, // build_ground_grid of ground
-	surface_maps: []Surface_Map,
-	materials:    []Material, // by the surface maps' cells
-	route_spline: []Route_Point, // the road's centre line
-	lines:        Stage_Lines,
-	brake_walls:  []Brake_Wall_Quad,
-	prop_shapes:  []Prop_Shape,
-	prop_bodies:  []Prop_Body,
-	props:        []Level_Prop, // the ones that move; fixed props are part of the ground
-	soft_volumes: []Soft_Volume,
-	soft_grid:    Box_Grid,
+	ground:        []Ground_Triangle, // the stage's own first, then the fixed props'
+	stage_ground:  int, // how many of ground are the stage's own
+	ground_grid:   Box_Grid, // build_ground_grid of ground
+	surface_maps:  []Surface_Map,
+	materials:     []Material, // by the surface maps' cells
+	body_material: u8, // into materials: what a body with no surface of its own, as a torn part, is to a wheel or a touch
+	route_spline:  []Route_Point, // the road's centre line
+	lines:         Stage_Lines,
+	brake_walls:   []Brake_Wall_Quad,
+	prop_shapes:   []Prop_Shape,
+	prop_bodies:   []Prop_Body,
+	props:         []Level_Prop, // the ones that move; fixed props are part of the ground
+	soft_volumes:  []Soft_Volume,
+	soft_grid:     Box_Grid,
 }
 
 Sim :: struct {
