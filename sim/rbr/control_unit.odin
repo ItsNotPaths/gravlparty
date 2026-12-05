@@ -216,11 +216,11 @@ change_gear :: proc(
 	_, reverse := wanted.(Reverse)
 	if .Automatic_Gears in assists do state.reversing = reverse
 	// The original held a selected gear for the downshift time even going up.
-	set_gear(unit, state, wanted)
+	set_gear(state, wanted, gear_rank(wanted) > gear_rank(state.wanted) ? unit.up_hold : unit.down_hold)
 }
 
-set_gear :: proc(unit: Control_Unit, state: ^Control_Unit_State, wanted: Gear) {
-	state.hold = gear_rank(wanted) > gear_rank(state.wanted) ? unit.up_hold : unit.down_hold
+set_gear :: proc(state: ^Control_Unit_State, wanted: Gear, hold: f32) {
+	state.hold = hold
 	state.wanted = wanted
 	state.shift_cut = SHIFT_CUT
 }
@@ -246,6 +246,8 @@ refuses_downshift :: proc(
 	return false
 }
 
+// A launch holds the upshift time and a stop to neutral the downshift time, into or out of reverse alike, as in the
+// original.
 drive_automatic_gearbox :: proc(
 	unit: Control_Unit,
 	assists: Assists,
@@ -266,15 +268,15 @@ drive_automatic_gearbox :: proc(
 	case Reverse:
 		if !standing_still(state, speed, pedals.brake, step) || !ready do return
 		state.standing = 0
-		set_gear(unit, state, Neutral{})
+		set_gear(state, Neutral{}, unit.down_hold)
 		return
 	case Neutral:
 		state.reversing = pedals.brake > pedals.throttle
 		if !ready || drive.engine_speed <= LAUNCH_SPEED do return
 		if pedals.throttle > LAUNCH_PEDAL && pedals.brake < LAUNCH_OTHER_PEDAL {
-			set_gear(unit, state, Forward_Gear{0})
+			set_gear(state, Forward_Gear{0}, unit.up_hold)
 		} else if pedals.brake > LAUNCH_PEDAL && pedals.throttle < LAUNCH_OTHER_PEDAL {
-			set_gear(unit, state, Reverse{})
+			set_gear(state, Reverse{}, unit.up_hold)
 		}
 		return
 	case Forward_Gear:
@@ -282,7 +284,7 @@ drive_automatic_gearbox :: proc(
 		if gear.index == 0 && standing_still(state, speed, pedals.throttle, step) {
 			if !ready do return
 			state.standing = 0
-			set_gear(unit, state, Neutral{})
+			set_gear(state, Neutral{}, unit.down_hold)
 			return
 		}
 		if gear.index > 0 do state.standing = 0
@@ -290,26 +292,27 @@ drive_automatic_gearbox :: proc(
 		points := unit.shift_points[gear.index]
 		// The original let an upshift through at exactly standing still.
 		if up, set := points.up.?; set && drive.engine_speed > up && speed >= UPSHIFT_SPEED {
-			set_gear(unit, state, gear_above(drivetrain, drive.gear))
+			set_gear(state, gear_above(drivetrain, drive.gear), unit.up_hold)
 			return
 		}
 		// The original skipped the gear guard on its own downshifts.
 		if down, set := points.down.?; set && drive.engine_speed < down {
 			if refuses_downshift(assists, engine, drivetrain, drive, road_speed) do return
-			set_gear(unit, state, gear_below(drive.gear))
+			set_gear(state, gear_below(drive.gear), unit.down_hold)
 		}
 	}
 }
 
-// Counts the time stopped with the driving pedal up. The original kept its count through a moment of moving, so
-// separate stops added up.
+// Counts the time stopped with the driving pedal up, judged before this step adds to it, as in the original. The
+// original kept its count through a moment of moving, so separate stops added up.
 standing_still :: proc(state: ^Control_Unit_State, speed: f32, driving_pedal: f32, step: f32) -> bool {
 	if speed >= STANDING_SPEED || driving_pedal >= STANDING_PEDAL {
 		state.standing = 0
 		return false
 	}
+	if state.standing > STANDING_TIME do return true
 	state.standing += step
-	return state.standing > STANDING_TIME
+	return false
 }
 
 // Open at idle so the engine never stalls, and in neutral while first or reverse is wanted; it opens at once and
