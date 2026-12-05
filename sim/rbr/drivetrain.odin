@@ -125,6 +125,7 @@ PLATE_LOCK_FULL :: 2.0 // rad/s
 // the starter gives full torque up to its first speed, nothing from the second
 STARTER_FULL_SPEED :: 300.0 // rad/s
 STARTER_CUT_SPEED :: 400.0 // rad/s
+BATTERY_DRAIN :: 0.02 // per second at full share
 SOLVE_PASSES :: 24
 
 // Speed of each wheel from the solve's coordinates: the engine, the mean wheel spin the gearbox turns, the centre
@@ -204,7 +205,7 @@ step_drivetrain :: proc(
 
 	torque := ENGINE_TORQUE_GAIN * engine_torque
 	forces: [COORDINATES]f32
-	forces[0] = (torque + state.last_engine_torque) / 2 + starter_torque(drivetrain, state.engine_speed, controls.starter, health)
+	forces[0] = (torque + state.last_engine_torque) / 2 + drivetrain.starter * starter_share(state.engine_speed, controls.starter, health)
 	state.last_engine_torque = torque
 	for wheel, corner in wheels {
 		for coordinate in 1 ..< COORDINATES do forces[coordinate] += WHEEL_ROWS[corner][coordinate] * wheel.spin_torque
@@ -310,9 +311,15 @@ brake_torque :: proc(brake: Brake, pedal: f32, lever: f32) -> f32 {
 	return brake.radius * brake.friction * brake.piston_area * pressure
 }
 
-// The original gave the whole battery's torque up to the first speed and dropped the battery above it.
-starter_torque :: proc(drivetrain: Drivetrain, engine_speed: f32, turning: bool, health: Drivetrain_Health) -> f32 {
+// Share of the starter's torque turning the engine, which also drains the battery. The original gave the whole
+// battery's torque up to the first speed and dropped the battery above it.
+starter_share :: proc(engine_speed: f32, turning: bool, health: Drivetrain_Health) -> f32 {
 	if !turning || !health.starter || engine_speed >= STARTER_CUT_SPEED do return 0
 	fade := clamp((STARTER_CUT_SPEED - engine_speed) / (STARTER_CUT_SPEED - STARTER_FULL_SPEED), 0, 1)
-	return drivetrain.starter * health.battery * fade
+	return health.battery * fade
+}
+
+// a full battery drains in 50 s of turning the starter, scaled by the damage setting's wear
+drain_battery :: proc(health: ^Drivetrain_Health, starter_share: f32, wear: f32, step: f32) {
+	health.battery -= BATTERY_DRAIN * wear * starter_share * step
 }

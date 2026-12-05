@@ -95,7 +95,9 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	commands := update_control_unit(car.control_unit, assists, car.engine, car.drivetrain, state.drivetrain, &state.control, pedals, held.gear, road_speed, step)
 	engine_controls := Engine_Controls{pedal = commands.throttle, ignition = true, fire = commands.fire}
 	engine_torque := turn_engine(car.engine, &state.engine, engine_controls, state.engine_health, state.drivetrain.engine_speed, abs(road_speed), step)
+	starter := starter_share(state.drivetrain.engine_speed, commands.drivetrain.starter, state.drivetrain_health)
 	spin_up := step_drivetrain(car.drivetrain, car.engine.inertia, &state.drivetrain, commands.drivetrain, state.drivetrain_health, state.drags, engine_torque, step)
+	drain_battery(&state.drivetrain_health, starter, DAMAGE_SETTINGS[state.damage.mode].drivetrain_wear, step)
 
 	bars: [Corner]f32
 	front := anti_roll_forces(car.front_anti_roll, {bar_travel_of(car, state, .Front_Left), bar_travel_of(car, state, .Front_Right)})
