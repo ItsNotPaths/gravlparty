@@ -74,7 +74,7 @@ rest_hinge :: proc(hinge: Hinge) -> Hinge_State {
 step_hinge :: proc(hinge: Hinge, state: ^Hinge_State, car: Body_State, step: f32) {
 	if state.phase != .Swinging do return
 	to_car := linalg.quaternion_inverse(car.orientation)
-	turn := linalg.quaternion_angle_axis_f32(state.angle, hinge.axis)
+	turn := quaternion_about_axis(state.angle, hinge.axis)
 	lever := linalg.quaternion_mul_vector3(turn, hinge.lever)
 
 	// the original took the car's acceleration at its centre, not at the hinge
@@ -123,7 +123,7 @@ stop_torque :: proc(stop: Hinge_Stop, centre: ^f32, angle, speed: f32) -> f32 {
 
 // The part's centre and orientation in the car frame, for drawing it.
 hinge_pose :: proc(hinge: Hinge, state: Hinge_State) -> (position: [3]f32, orientation: quaternion128) {
-	turn := linalg.quaternion_angle_axis_f32(state.angle, hinge.axis)
+	turn := quaternion_about_axis(state.angle, hinge.axis)
 	return hinge.point + linalg.quaternion_mul_vector3(turn, hinge.lever), turn * hinge.rest
 }
 

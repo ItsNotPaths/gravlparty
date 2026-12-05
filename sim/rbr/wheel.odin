@@ -2,6 +2,7 @@ package sim
 
 import "core:math"
 import "core:math/linalg"
+import "../libm"
 
 // (hole wheel :tags (physics chassis) :sev unchecked :needs (rigid-body collision spring-damper tyre)) geometry, travel, forces to the car, anti-roll bar, ground blend and bumps ported, the corner's own load damage too; the pose and the step on a fixed ground, car spin and bar checked against the original, the contact search and corner damage not; ledger: ledger/wheel.txt
 
@@ -104,9 +105,9 @@ wheel_pose :: proc(suspension: Suspension, damage: Corner_Damage, platform_heigh
 	// camber, and a bent hub's axle sweeping a cone as the wheel turns
 	camber := suspension.axle_inclination + damage.bend * suspension.bent_camber
 	wobble := clamp(2 * damage.bend, -1, 1) * BEND_WOBBLE
-	axle := [3]f32{math.cos(camber), 0, math.sin(camber)}
-	axle += [3]f32{-math.sin(camber), 0, math.cos(camber)} * (wobble * math.cos(wheel_angle))
-	axle.y = -wobble * math.sin(wheel_angle)
+	axle := [3]f32{libm.cos(camber), 0, libm.sin(camber)}
+	axle += [3]f32{-libm.sin(camber), 0, libm.cos(camber)} * (wobble * libm.cos(wheel_angle))
+	axle.y = -wobble * libm.sin(wheel_angle)
 	pose.axle = pose.carrier * linalg.normalize(axle)
 	pose.hub = pose.joint + pose.carrier * suspension.hub_point - pose.axle * hub_offset
 	// the strut itself, which stands off the line from the joint to the top mount by its offset

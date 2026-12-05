@@ -1,6 +1,7 @@
 package sim
 
 import "core:math"
+import "../libm"
 
 // (hole surface :tags (physics base) :sev unchecked :needs (math)) the material record, bumps and the ground a tyre sees; ported, not yet checked against the original. Level load maps surface codes to materials: an unknown code is a load error or an explicit stand-in, never a silent fallback; ledger: ledger/surface.txt
 
@@ -52,7 +53,7 @@ Bumps :: struct {
 // the bumps' height at a horizontal position; fixed in the world, so every machine sees the same ground
 bump_height :: proc(bumps: Bumps, position: [2]f32) -> f32 {
 	wave := 2 * math.PI / bumps.wavelength
-	return bumps.amplitude * (math.sin(wave * position.y) + math.sin(wave * position.x))
+	return bumps.amplitude * (libm.sin(wave * position.y) + libm.sin(wave * position.x))
 }
 
 // what a surface is, for the tyre's per-kind grip, wetness and wear numbers

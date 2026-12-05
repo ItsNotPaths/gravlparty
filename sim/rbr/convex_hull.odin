@@ -2,6 +2,7 @@ package sim
 
 import "core:math/linalg"
 import "core:slice"
+import "../libm"
 
 // The corners' convex hull as the sim's hull: its faces, and its edges where faces meet at HULL_EDGE_ANGLE or more.
 convex_hull :: proc(corners: [][3]f32, allocator := context.allocator) -> (hull: Hull, problem: string) {
@@ -25,7 +26,7 @@ convex_hull :: proc(corners: [][3]f32, allocator := context.allocator) -> (hull:
 				if other_index <= index do continue
 				for other_side in 0 ..< 3 {
 					if other[other_side] != to || other[(other_side + 1) % 3] != from do continue
-					if linalg.dot(normal(hull.points, face), normal(hull.points, other)) > linalg.cos(f32(HULL_EDGE_ANGLE)) do continue
+					if linalg.dot(normal(hull.points, face), normal(hull.points, other)) > libm.cos(f32(HULL_EDGE_ANGLE)) do continue
 					append(&edges, Hull_Edge{{from, to}, {u8(index), u8(other_index)}})
 				}
 			}

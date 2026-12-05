@@ -2,6 +2,7 @@ package sim
 
 import "core:math"
 import "core:math/linalg"
+import "../libm"
 
 // (hole tyre :tags (physics chassis) :sev unchecked :needs (math surface)) ported in full; its forces checked against the original on hard and soft ground down to 1.5 m/s and cambered, its heat and cooling, and stopped while the patch holds; the yaw hold not; ledger: ledger/tyre.txt
 
@@ -331,7 +332,7 @@ tyre_forces :: proc(tyre: Tyre, state: ^Tyre_State, frame: Tyre_Frame, motion: T
 
 	// the patch is carried along the axle, rolls back off a cambered wheel, and twists by the spin slip
 	camber_radius: f32 = abs(frame.camber) < 1e-4 ? 1e7 : contact.hub_height / frame.camber
-	roll_off := (1 - math.cos(motion.forward / camber_radius * step)) * camber_radius
+	roll_off := (1 - libm.cos(motion.forward / camber_radius * step)) * camber_radius
 	state.deflection.x += motion.axle_speed * step - roll_off * (1 - frame.camber_cosine)
 	state.deflection.y -= spin_slip * step
 
@@ -621,7 +622,7 @@ update_tyre :: proc(tyre: Tyre, state: ^Tyre_State, ground: Ground, touch: Tyre_
 		contact = contact,
 		output = output,
 		slip_speed = slip_speed,
-		slip_angle = math.atan2(motion.lateral, abs(motion.forward)),
+		slip_angle = libm.atan2(motion.lateral, abs(motion.forward)),
 	}
 }
 

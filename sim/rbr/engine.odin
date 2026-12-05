@@ -1,6 +1,7 @@
 package sim
 
 import "core:math"
+import "../libm"
 
 // (hole engine :tags (physics powertrain) :sev unchecked :needs (math)) ported: work table from the cylinder geometry, crank, charge, firing, turbo, oil, friction, heat, cracking; its torque checked against the original at closed and full pedal, with and without the turbo, its oil, cooling and a dry sump too, its damage not; ledger: ledger/engine.txt
 
@@ -172,7 +173,7 @@ build_work_table :: proc(geometry: Cylinder_Geometry) -> Work_Table {
 					if burn, burning := burn.?; burning {
 						heat = f64(burn.heat) * (burned_share(burn, next) - burned_share(burn, angle))
 					}
-					pressure = pressure * math.pow(volume / next_volume, exponent) + (exponent - 1) * heat / ((volume + next_volume) / 2)
+					pressure = pressure * libm.pow(volume / next_volume, exponent) + (exponent - 1) * heat / ((volume + next_volume) / 2)
 				}
 				work += pressure * (next_volume - volume)
 			}
@@ -192,15 +193,15 @@ build_work_table :: proc(geometry: Cylinder_Geometry) -> Work_Table {
 
 // share of the displacement swept at a crank angle, from top dead centre, for a slider crank
 swept_share :: proc(angle: f64, rod_ratio: f32) -> f64 {
-	lever := f64(rod_ratio) * math.sin(angle)
-	return ((1 - math.cos(angle)) + (1 - math.sqrt(1 - lever * lever)) / f64(rod_ratio)) / 2
+	lever := f64(rod_ratio) * libm.sin(angle)
+	return ((1 - libm.cos(angle)) + (1 - math.sqrt(1 - lever * lever)) / f64(rod_ratio)) / 2
 }
 
 // share of a burn's heat released by a crank angle; top dead centre of the power stroke is 2 pi
 burned_share :: proc(burn: Burn, angle: f64) -> f64 {
 	since := angle - (2 * math.PI + f64(burn.ignition))
 	if since <= 0 do return 0
-	return 1 - math.exp(-5 * math.pow(since / f64(burn.duration), f64(burn.shape) + 1))
+	return 1 - libm.exp(-5 * libm.pow(since / f64(burn.duration), f64(burn.shape) + 1))
 }
 
 // J a cylinder has done by an angle of its cycle
@@ -331,7 +332,7 @@ start_cycle :: proc(engine: Engine, state: ^Engine_State, cylinder: ^Cylinder, p
 		intake_pressure, intake_temperature = turbo_state.intake.pressure, turbo_state.intake.temperature
 	}
 
-	opening := 1 - math.cos(clamp(pedal, engine.idle_opening, 1) * math.PI / 2)
+	opening := 1 - libm.cos(clamp(pedal, engine.idle_opening, 1) * math.PI / 2)
 	efficiency := sample_curve(engine.speed_axis, engine.volumetric_efficiency, state.speed)
 	fill: f32 = 1
 	// the original tested the speed but divided by the smoothed speed; both use the smoothed one here
@@ -343,7 +344,7 @@ start_cycle :: proc(engine: Engine, state: ^Engine_State, cylinder: ^Cylinder, p
 	}
 	cylinder.charge = intake_pressure * fill * efficiency
 	density := intake_pressure / (AIR_GAS_CONSTANT * intake_temperature)
-	cylinder.air = math.pow(fill * efficiency, 1 / ADIABATIC_INDEX) * engine.geometry.displacement * density
+	cylinder.air = libm.pow(fill * efficiency, 1 / ADIABATIC_INDEX) * engine.geometry.displacement * density
 	if turbocharged {
 		remove_gas(&turbo_state.intake, cylinder.air, AIR_GAS_CONSTANT)
 		turbo_state.throttle_pressure = intake_pressure * fill

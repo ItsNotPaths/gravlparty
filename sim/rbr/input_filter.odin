@@ -2,6 +2,7 @@ package sim
 
 import "core:math"
 import "core:math/linalg"
+import "../libm"
 
 // (hole input-filter-import :tags (physics vehicle) :sev tune :needs (car-dataset)) the importer writes these from the install's PC_InputFilter.ini; the hosts hold the defaults until then
 // The game's shaping of a pad or keyboard before the car sees it; a wheel goes straight through.
@@ -28,7 +29,7 @@ filter_speed :: proc(body: Body_State) -> f32 {
 	if length <= 0.01 do return 0
 	direction := level / length
 	if direction.y >= 0 do return 0 // forward is -y
-	slide := clamp(abs(direction.x) / math.sin(f32(math.PI / 3)), 0, 1)
+	slide := clamp(abs(direction.x) / libm.sin(f32(math.PI / 3)), 0, 1)
 	return linalg.length(body.velocity) * (1 - slide)
 }
 

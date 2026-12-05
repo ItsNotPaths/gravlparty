@@ -1,7 +1,7 @@
 package sim
 
-import "core:math"
 import "core:math/linalg"
+import "../libm"
 
 // What one fixed step worked out beyond the car's state, which the host reads beside it (Sim.car_state). SI units;
 // car frame unless a field says world.
@@ -88,7 +88,7 @@ read_car :: proc(drivetrain: Drivetrain, tyre: Tyre, state: Car_State, report: ^
 	report.wheel_speed = wheel_road_speed(tyre, drivetrain, state.drivetrain)
 	report.local_velocity = linalg.quaternion_mul_vector3(conj(body.orientation), body.velocity)
 	// the car's front is -y
-	report.drift_angle = math.atan2(report.local_velocity.x, -report.local_velocity.y)
+	report.drift_angle = libm.atan2(report.local_velocity.x, -report.local_velocity.y)
 	report.engine_running = state.engine.smoothed_speed > ENGINE_RUNNING
 	if turbo, turbocharged := state.engine.turbo.?; turbocharged do report.boost = turbo.intake.pressure - ATMOSPHERE
 }

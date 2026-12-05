@@ -1,6 +1,7 @@
 package sim
 
 import "core:math"
+import "../libm"
 
 // An exhaust driven compressor. The cylinders draw from the intake gas and blow into the exhaust gas; the turbine
 // takes energy from the exhaust on its way out, the compressor puts it into the intake air. Lag is the shaft's
@@ -123,7 +124,7 @@ compress :: proc(points: [TURBO_POINTS]Turbo_Point, intake: ^Gas, step: f32) -> 
 
 // K of the air a compressor delivers; below the atmosphere it only expands
 compressor_outlet :: proc(ratio: f32, efficiency: f32) -> f32 {
-	rise := math.pow(ratio, ISENTROPIC_EXPONENT)
+	rise := libm.pow(ratio, ISENTROPIC_EXPONENT)
 	if ratio <= 1 do return rise * AMBIENT_AIR_TEMPERATURE
 	return ((rise - 1) / efficiency + 1) * AMBIENT_AIR_TEMPERATURE
 }
@@ -134,7 +135,7 @@ expand :: proc(points: [TURBO_POINTS]Turbo_Point, state: ^Turbo_State, step: f32
 	point := turbine_point(points, ratio)
 	before := state.exhaust.temperature
 	outlet := before
-	if ratio > 1 do outlet = before * math.pow(1 / ratio, ISENTROPIC_EXPONENT)
+	if ratio > 1 do outlet = before * libm.pow(1 / ratio, ISENTROPIC_EXPONENT)
 	asked := (TURBINE_FLOW_CARRY * state.turbine_flow + (1 - TURBINE_FLOW_CARRY) * point.flow) * step
 	moved := vent_gas(&state.exhaust, asked, ATMOSPHERE, AIR_GAS_CONSTANT)
 	state.turbine_flow = moved / step

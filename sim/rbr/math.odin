@@ -1,8 +1,7 @@
 package sim
 
-import "core:math"
-
-// (hole deterministic-math :tags (physics base) :sev missing-system) sin, cos, atan2 and pow come from core:math, which can round differently per platform and C library; ours in plain Odin give the same bits everywhere
+import "core:math/linalg"
+import "../libm"
 
 // (hole math :tags (physics base) :sev unchecked) curve lookup and gas, ported; the curve, gas volume and gas temperature checked against the original, the rest not yet; ledger: ledger/math.txt
 
@@ -62,7 +61,7 @@ remove_gas :: proc(gas: ^Gas, mass: f32, gas_constant: f32) {
 		return
 	}
 	left := gas.mass - mass
-	gas.pressure *= math.pow(left / gas.mass, SQUEEZE_INDEX)
+	gas.pressure *= libm.pow(left / gas.mass, SQUEEZE_INDEX)
 	gas.mass = left
 	gas.temperature = gas_temperature(gas^, gas_constant)
 }
@@ -71,7 +70,7 @@ remove_gas :: proc(gas: ^Gas, mass: f32, gas_constant: f32) {
 // Returns the mass that left.
 vent_gas :: proc(gas: ^Gas, mass: f32, outside_pressure: f32, gas_constant: f32) -> f32 {
 	if outside_pressure >= gas.pressure do return 0
-	most := gas.mass * (1 - math.pow(outside_pressure / gas.pressure, 1 / ADIABATIC_INDEX))
+	most := gas.mass * (1 - libm.pow(outside_pressure / gas.pressure, 1 / ADIABATIC_INDEX))
 	moved := min(mass, most)
 	remove_gas(gas, moved, gas_constant)
 	return moved
@@ -83,7 +82,7 @@ merge_gas :: proc(gas: ^Gas, other: Gas, gas_constant: f32) {
 	total := gas.mass + other.mass
 	mixed := (other.temperature * other.mass + gas.temperature * gas.mass) / total
 	both_volumes := gas.volume + other.volume
-	squeeze := math.pow(both_volumes / gas.volume, SQUEEZE_INDEX)
+	squeeze := libm.pow(both_volumes / gas.volume, SQUEEZE_INDEX)
 	gas.pressure = squeeze * total * gas_constant * mixed / both_volumes
 	gas.mass = total
 	gas.temperature = gas_temperature(gas^, gas_constant)
@@ -94,4 +93,11 @@ merge_gas :: proc(gas: ^Gas, other: Gas, gas_constant: f32) {
 next_random :: proc(seed: ^u32) -> f32 {
 	seed^ = seed^ * 1664525 + 1013904223
 	return f32(seed^ >> 8) / (1 << 24)
+}
+
+// linalg.quaternion_angle_axis with libm's sin and cos, the same on every machine
+quaternion_about_axis :: proc(angle: f32, axis: [3]f32) -> quaternion128 {
+	half := angle * 0.5
+	along := linalg.normalize(axis) * libm.sin(half)
+	return quaternion(w = libm.cos(half), x = along.x, y = along.y, z = along.z)
 }
