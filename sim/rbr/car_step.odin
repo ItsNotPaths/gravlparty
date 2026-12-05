@@ -77,7 +77,8 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	car_report^ = {given = controls}
 	// the respawn's wait runs every step; a car waiting frozen does not move
 	if placement, placed := update_respawn(&state.recovery, step).?; placed && len(level.route_spline) >= 2 {
-		position, orientation := place_car(level.route_spline, state.progress, nil, placement.tilted)
+		road := road_under(level, route_position(level.route_spline, state.progress))
+		position, orientation := place_car(level.route_spline, state.progress, road, placement.tilted)
 		state.body = {position = position, orientation = orientation}
 	}
 	if _, frozen := state.recovery.phase.(Respawning); frozen {

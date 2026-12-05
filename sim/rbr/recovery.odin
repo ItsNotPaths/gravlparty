@@ -12,6 +12,7 @@ RESPAWN_HOLD :: 4.0 // s parked after it
 TILT_AIRBORNE :: 1.0 // s in the air after which the placement puts the car down tilted
 RESET_SPEED :: 1.5 // m/s, a driver can ask for a reset only slower than this
 PLACEMENT_HEIGHT :: 0.4 // m above the road
+ROAD_SEARCH :: 10 // m above and below the route where a respawn looks for the road
 // quaternion part about the road's direction, a roll of about 29 degrees; guess: why is not known
 TILT :: 0.2617994
 WATER_DEPTH :: 0.5 // share of a water zone past which the car counts as in it
@@ -86,6 +87,14 @@ place_car :: proc(route: []Route_Point, progress: f32, road: Maybe([3]f32), tilt
 		position.z += PLACEMENT_HEIGHT
 	}
 	return
+}
+
+// The stage's own ground at a point, cast from ROAD_SEARCH above to as far below: the nearest face down from above, so
+// a bridge over the point wins over the road under it, as in the original. Props are not ground here.
+road_under :: proc(level: Level, point: [3]f32) -> Maybe([3]f32) {
+	hit, found := stage_ground_cast(level, point + {0, 0, ROAD_SEARCH}, point - {0, 0, ROAD_SEARCH})
+	if !found do return nil
+	return hit.point
 }
 
 // A respawn asked while one is already waiting is ignored.

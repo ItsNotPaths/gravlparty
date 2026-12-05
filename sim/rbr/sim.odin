@@ -31,7 +31,8 @@ Controls :: struct {
 
 // The stage as plain data the host keeps.
 Level :: struct {
-	ground:       []Ground_Triangle,
+	ground:       []Ground_Triangle, // the stage's own first, then the fixed props'
+	stage_ground: int, // how many of ground are the stage's own
 	ground_grid:  Box_Grid, // build_ground_grid of ground
 	surface_maps: []Surface_Map,
 	materials:    []Material, // by the surface maps' cells

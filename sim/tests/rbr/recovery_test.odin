@@ -128,3 +128,20 @@ placed_car_faces_along_the_road_above_it :: proc(test: ^testing.T) {
 	roll := math.acos(linalg.dot(linalg.quaternion_mul_vector3(tilted, [3]f32{0, 0, 1}), [3]f32{0, 0, 1}))
 	testing.expect(test, abs(roll - 2 * math.atan(f32(sim.TILT))) < 1e-4)
 }
+
+// A respawn looks down from 10 m above the route for the stage's own ground: a bridge over the point wins over the
+// road under it, a fixed prop's face counts for nothing, and with no ground in reach the route stands.
+@(test)
+respawn_finds_the_stage_ground_from_above :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	flat :: proc(height: f32) -> sim.Ground_Triangle {
+		return {corners = {{-10, -10, height}, {10, -10, height}, {-10, 10, height}}}
+	}
+	ground := []sim.Ground_Triangle{flat(0), flat(5), flat(7)} // road, bridge, then a fixed prop's top
+	maps: [1]sim.Surface_Map
+	level := sim.Level{ground = ground, stage_ground = 2, ground_grid = sim.build_ground_grid(ground, context.temp_allocator), surface_maps = maps[:]}
+	testing.expect_value(test, sim.road_under(level, {-5, -5, 1}), [3]f32{-5, -5, 5})
+	level.stage_ground = 1
+	testing.expect_value(test, sim.road_under(level, {-5, -5, 1}), [3]f32{-5, -5, 0})
+	testing.expect_value(test, sim.road_under(level, {-5, -5, 30}), nil)
+}

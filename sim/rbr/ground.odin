@@ -128,6 +128,17 @@ Ground_Cast :: struct {
 // The nearest face a segment from start to end goes in through, front side only. The original took the first face it
 // tested, not the nearest.
 ground_cast :: proc(level: Level, start, end: [3]f32) -> (nearest: Ground_Cast, found: bool) {
+	return cast_ground_below(level, start, end, len(level.ground))
+}
+
+// The same over the stage's own ground, the fixed props left out.
+stage_ground_cast :: proc(level: Level, start, end: [3]f32) -> (nearest: Ground_Cast, found: bool) {
+	return cast_ground_below(level, start, end, level.stage_ground)
+}
+
+// over the ground triangles before count
+@(private = "file")
+cast_ground_below :: proc(level: Level, start, end: [3]f32, count: int) -> (nearest: Ground_Cast, found: bool) {
 	grid := level.ground_grid
 	first, last, overlaps := grid_cells(grid, {linalg.min(start.xy, end.xy), linalg.max(start.xy, end.xy)})
 	if !overlaps do return
@@ -137,6 +148,7 @@ ground_cast :: proc(level: Level, start, end: [3]f32) -> (nearest: Ground_Cast, 
 		for column in first.x ..= last.x {
 			cell := row * grid.columns + column
 			for index in grid.entries[grid.starts[cell]:grid.starts[cell + 1]] {
+				if int(index) >= count do continue
 				triangle := level.ground[index]
 				fraction, weights := cast_through(triangle.corners, start, direction) or_continue
 				if fraction > nearest.fraction || (found && fraction == nearest.fraction) do continue
