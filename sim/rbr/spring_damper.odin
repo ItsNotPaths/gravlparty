@@ -1,6 +1,6 @@
 package sim
 
-// (hole spring-damper :tags (physics chassis) :sev unchecked :needs (math)) spring, helper spring, rubbers, damping and damper wear, ported; not yet checked against the original; ledger: ledger/spring_damper.txt
+// (hole spring-damper :tags (physics chassis) :sev unchecked :needs (math)) spring, helper spring, rubbers, damping and damper wear, ported; force, damping and wear checked against the original through both rubbers, the helper spring and both fast dampers; ledger: ledger/spring_damper.txt
 
 // One corner's spring and damper. Travel grows toward extension; speed is positive when extending.
 Spring_Damper :: struct {
