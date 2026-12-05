@@ -64,3 +64,33 @@ a_torn_off_door_becomes_a_body_of_its_own :: proc(test: ^testing.T) {
 	testing.expect_value(test, state.thrown_hinges[.Door_Left], slot)
 	testing.expect_value(test, state.thrown_hinges[.Bonnet], nil)
 }
+
+// A torn off part that has come to rest on the ground sleeps by its rule and moves no more, as in the original.
+@(test)
+a_torn_off_part_at_rest_sleeps :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	ground := [?]sim.Ground_Triangle {
+		{corners = {{-200, -200, 0}, {200, -200, 0}, {200, 200, 0}}},
+		{corners = {{-200, -200, 0}, {200, 200, 0}, {-200, 200, 0}}},
+	}
+	maps := make([]sim.Surface_Map, 1, context.temp_allocator)
+	materials := [1]sim.Material{{kind = .Gravel, response = sim.Bounce{}}}
+	level := sim.Level{ground = ground[:], ground_grid = sim.build_ground_grid(ground[:], context.temp_allocator), surface_maps = maps, materials = materials[:]}
+	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]f32{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = cube_hull(test, {})}
+	car.hinges[.Door_Left] = {axis = {0, 0, 1}, point = {-3, 0, 0}, lever = {0, -0.5, 0}, rest = 1, mass = 20, hull = cube_hull(test, {}), sleep = sim.Sleep_Rule{0.5, 0.5, 6}}
+	state := sim.Car_State{body = {position = {0, 0, 3}, orientation = 1}}
+	link, started := sim.start_world(car, level, state.body, context.temp_allocator)
+	testing.expect(test, started)
+	if !started do return
+	defer sim.end_world(link, context.temp_allocator)
+	state.hinges[.Door_Left].phase = .Torn_Off
+	sim.throw_torn_parts(&link, car, &state)
+	slot, thrown := state.thrown_hinges[.Door_Left].?
+	if !testing.expect(test, thrown) do return
+
+	for _ in 0 ..< 1000 do sim.step_world(&link, state.body, 1.0 / 128)
+	lying := sim.slot_pose(link, slot)
+	testing.expectf(test, abs(lying.position.z - 1) < 0.1, "the door lies at %v", lying.position)
+	for _ in 0 ..< 200 do sim.step_world(&link, state.body, 1.0 / 128)
+	testing.expect_value(test, sim.slot_pose(link, slot), lying)
+}

@@ -5,12 +5,13 @@ package sim
 // How a kind of prop moves.
 Prop_Body :: struct {
 	body:        Body,
-	sleep:       Maybe(Prop_Sleep),
+	sleep:       Maybe(Sleep_Rule),
 	wheels_pass: bool, // a wheel goes through it, as through a cone
 }
 
-// It sleeps once both speeds stay under these for the delay while it rests on the ground.
-Prop_Sleep :: struct {
+// A body sleeps once both speeds stay under these for the delay while it rests on something nothing moves: a prop,
+// or a part torn off the car.
+Sleep_Rule :: struct {
 	delay:         f32, // s
 	speed:         f32, // m/s
 	angular_speed: f32, // rad/s

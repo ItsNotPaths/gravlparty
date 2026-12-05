@@ -44,6 +44,7 @@ Hinge :: struct {
 	stop:        Maybe(Hinge_Stop),
 	starts_free: bool, // the exhaust swings from the start
 	hull:        Hull, // from the part's centre, in its own frame
+	sleep:       Maybe(Sleep_Rule), // torn off
 }
 
 Hinge_Phase :: enum {
@@ -132,6 +133,7 @@ Mount :: struct {
 	point: [3]f32, // m
 	mass:  f32, // kg
 	hull:  Hull, // from the mount point, turned as the car
+	sleep: Maybe(Sleep_Rule), // torn off
 }
 
 Mount_Phase :: enum {

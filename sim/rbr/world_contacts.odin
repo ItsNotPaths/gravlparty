@@ -139,11 +139,7 @@ hand_over_props :: proc(world: ^gravlparty.World, level: Level) -> bool {
 		corners := make([][3]f32, len(points), context.temp_allocator)
 		for point, corner in points do corners[corner] = placed.scale * point
 		prop_body := level.prop_bodies[placed.body]
-		model := gravlparty.Prop_Model{body = free_body(prop_body.body, corners), settle = .Never, ground = !prop_body.wheels_pass}
-		if sleep, sleeps := prop_body.sleep.?; sleeps {
-			model.settle, model.delay, model.speed, model.spin = .After, sleep.delay, sleep.speed, sleep.angular_speed
-		}
-		models[index] = model
+		models[index] = {free_body(prop_body.body, corners), settle_rule(prop_body.sleep), !prop_body.wheels_pass}
 		placements[index] = {u32(index), placed.rest.position, axes_of(placed.rest.orientation)}
 	}
 	return gravlparty.world_set_props(world, raw_data(models), u32(len(models)), raw_data(placements), u32(len(placements)))
@@ -174,7 +170,7 @@ free_body_of :: proc(mass: f32, inertia: [3]f32, corners: [][3]f32) -> gravlpart
 // A part torn off this step goes into an open slot of the world as a body of its own, where it was on the car, with
 // the car's velocity and spin and a hinged part's own swing. The original gave it no turn about the car's centre,
 // and 1 kg m2 about every axis. A part that finds no open slot tries again the next step.
-// (hole part-sleep :tags (physics world) :sev missing-system :needs (loose-parts)) a torn off part never sleeps; the original's slept after resting on something fixed past its delay (0.5 s, 2 s the bonnet and exhaust) under 0.5 m/s and 6 rad/s (1 rad/s the bonnet and exhaust)
+// It sleeps in its slot by its own rule once it rests on something nothing moves, as the original's did.
 throw_torn_parts :: proc(link: ^World_Link, car: Car, state: ^Car_State) {
 	body := state.body
 	for hinge, part in car.hinges {
@@ -182,12 +178,12 @@ throw_torn_parts :: proc(link: ^World_Link, car: Car, state: ^Car_State) {
 		if swing.phase != .Torn_Off || state.thrown_hinges[part] != nil do continue
 		position, orientation := hinge_pose(hinge, swing)
 		spin := linalg.quaternion_mul_vector3(body.orientation, hinge.axis * swing.speed)
-		state.thrown_hinges[part] = throw_part(link.world, body, free_body_of(hinge.mass, 1, hinge.hull.points), position, orientation, spin)
+		state.thrown_hinges[part] = throw_part(link.world, body, free_body_of(hinge.mass, 1, hinge.hull.points), hinge.sleep, position, orientation, spin)
 	}
 	for mount, part in car.mounts {
 		held := state.mounts[part]
 		if held.phase != .Gone || state.thrown_mounts[part] != nil do continue
-		state.thrown_mounts[part] = throw_part(link.world, body, free_body_of(mount.mass, 1, mount.hull.points), mount.point + held.offset, 1, 0)
+		state.thrown_mounts[part] = throw_part(link.world, body, free_body_of(mount.mass, 1, mount.hull.points), mount.sleep, mount.point + held.offset, 1, 0)
 	}
 }
 
@@ -201,7 +197,7 @@ slot_pose :: proc(link: World_Link, slot: u32) -> Body_Pose {
 
 // position and orientation in the car frame; spin in the world, besides the car's
 @(private = "file")
-throw_part :: proc(world: ^gravlparty.World, car: Body_State, part: gravlparty.Free_Body, position: [3]f32, orientation: quaternion128, spin: [3]f32) -> Maybe(u32) {
+throw_part :: proc(world: ^gravlparty.World, car: Body_State, part: gravlparty.Free_Body, sleep: Maybe(Sleep_Rule), position: [3]f32, orientation: quaternion128, spin: [3]f32) -> Maybe(u32) {
 	thrown := Body_State {
 		position         = car.position + linalg.quaternion_mul_vector3(car.orientation, position),
 		orientation      = car.orientation * orientation,
@@ -210,12 +206,20 @@ throw_part :: proc(world: ^gravlparty.World, car: Body_State, part: gravlparty.F
 	}
 	pose := world_state(thrown)
 	body := part
+	rule := settle_rule(sleep)
 	unused: gravlparty.State
 	for slot in u32(CAR_SLOT + 1) ..< WORLD_SLOTS {
 		if gravlparty.world_get_state(world, slot, &unused) do continue
-		return slot if gravlparty.world_add_body(world, slot, &body, &pose) else nil
+		return slot if gravlparty.world_add_settling_body(world, slot, &body, &pose, &rule) else nil
 	}
 	return nil
+}
+
+@(private = "file")
+settle_rule :: proc(sleep: Maybe(Sleep_Rule)) -> gravlparty.Settle_Rule {
+	rule, sleeps := sleep.?
+	if !sleeps do return {settle = .Never}
+	return {.After, rule.delay, rule.speed, rule.angular_speed}
 }
 
 @(private = "file")

@@ -56,13 +56,19 @@ Settle :: enum u32 {
 	After = 1,
 }
 
-// a kind of prop: its body, when a woken one sleeps again, and whether casts stand on it
-Prop_Model :: struct {
-	body:   Free_Body,
+// when a woken body sleeps again: after delay s still, under speed m/s and spin rad/s, resting on something nothing
+// moves; or never
+Settle_Rule :: struct {
 	settle: Settle,
 	delay:  f32, // s
 	speed:  f32, // m/s
 	spin:   f32, // rad/s
+}
+
+// a kind of prop: its body, when a woken one sleeps again, and whether casts stand on it
+Prop_Model :: struct {
+	body:   Free_Body,
+	settle: Settle_Rule,
 	ground: bool, // false: the wheels go through it
 }
 
@@ -125,6 +131,8 @@ foreign world_library {
 	world_set_props :: proc(world: ^World, models: [^]Prop_Model, model_count: u32, placements: [^]Prop_Placement, count: u32) -> bool ---
 	world_set_kinds_meet :: proc(world: ^World, first, second: Kind, meet: bool) -> bool ---
 	world_add_body :: proc(world: ^World, slot: u32, body: ^Free_Body, pose: ^State) -> bool ---
+	// as world_add_body, sleeping by the rule in its own slot: asleep it does not move and is fixed to every body
+	world_add_settling_body :: proc(world: ^World, slot: u32, body: ^Free_Body, pose: ^State, rule: ^Settle_Rule) -> bool ---
 	world_add_hosted_car :: proc(world: ^World, slot: u32, body: ^Free_Body, pose: ^State) -> bool ---
 	world_set_hosted_state :: proc(world: ^World, slot: u32, state: ^State) -> bool ---
 	world_step :: proc(world: ^World, inputs: [^]Input, count: u32, step: f32) -> bool ---
