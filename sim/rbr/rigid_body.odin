@@ -2,7 +2,7 @@ package sim
 
 import "core:math/linalg"
 
-// (hole rigid-body :tags (physics base) :sev unchecked :needs (math)) integration, point motion, impulses, ported; not yet checked against the original; ledger: ledger/rigid_body.txt
+// (hole rigid-body :tags (physics base) :sev unchecked :needs (math)) integration, point motion, impulses, ported; the pose step, accelerations, point velocity and impulse checked against the original, the rest rule and measured accelerations not; ledger: ledger/rigid_body.txt
 
 GRAVITY :: 9.81 // m/s2
 
