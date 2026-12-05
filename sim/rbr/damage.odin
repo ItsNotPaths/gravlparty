@@ -1,6 +1,6 @@
 package sim
 
-// (hole damage :tags (physics vehicle) :sev unchecked :needs (car)) settings, dents, window cracks, broken lamps, the zone table and its effects on the engine, clutch, gears, brakes, starter and corners, ported; latches, hinges and mounts of the loose parts, ported; wheels' drive coming off and a broken gearbox wait on the drivetrain; a hit's zones come from the car's own hull, by a ray from the centre out 10 m through the hit point; the hit report, dents, the zone table and the part rules checked against the original by what breaks, the amounts not (the random generators differ); ledger: ledger/damage.txt
+// (hole damage :tags (physics vehicle) :sev unchecked :needs (car)) settings, dents, window cracks, broken lamps, the zone table and its effects on the engine, clutch, gears, brakes, starter and corners, ported; latches, hinges and mounts of the loose parts, ported; wheels' drive coming off waits on the drivetrain; a hit's zones come from the car's own hull, by a ray from the centre out 10 m through the hit point; the hit report, dents, the zone table and the part rules checked against the original by what breaks, the amounts not (the random generators differ); ledger: ledger/damage.txt
 
 // The game's damage setting. Off is no damage at all; the original still dented the body then.
 Damage_Mode :: enum {
@@ -56,6 +56,7 @@ Damage_Effect :: enum u8 {
 	Brakes,
 	Clutch, // slips at CLUTCH_DAMAGED of its grip
 	Gears, // hold less torque before they jump out, wears
+	Gearbox, // breaks: no more shifting
 	Corner_Side, // the corner's top mount pushed sideways, grows
 	Latch, // a hinged part comes unlatched and swings
 	Hard_Latch, // the same, only to mechanical damage (the bonnet's)
@@ -237,6 +238,8 @@ apply_damage :: proc(entry: Damage_Entry, setting: Damage_Setting, state: ^Damag
 	case .Gears:
 		// at 0 every gear jumps out at once and the car cannot drive
 		if setting.mechanical do drivetrain.gears = clamp(drivetrain.gears - grown, setting.gears_least, 1)
+	case .Gearbox:
+		if setting.mechanical do drivetrain.gearbox = false
 	case .Corner_Side:
 		corner, named := entry.target.(Corner)
 		if !named do return

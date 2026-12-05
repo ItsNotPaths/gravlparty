@@ -44,6 +44,7 @@ SOUND_DRIVETRAIN :: sim.Drivetrain_Health {
 	starter = true,
 	battery = 1,
 	gears   = 1,
+	gearbox = true,
 }
 ENGINE_INERTIA :: 0.1
 FIRST :: sim.Forward_Gear{0}
@@ -225,6 +226,24 @@ shift_cuts_drive_then_engages :: proc(test: ^testing.T) {
 
 	_, beyond := sim.gear_ratio(drivetrain, sim.Forward_Gear{6})
 	testing.expect(test, !beyond, "a gear the box does not have is no gear")
+}
+
+// a gearbox broken in gear keeps that gear; broken mid shift, it stays out of gear
+@(test)
+broken_gearbox_shifts_no_more :: proc(test: ^testing.T) {
+	drivetrain := xsara_drivetrain()
+	broken := SOUND_DRIVETRAIN
+	broken.gearbox = false
+	second := sim.Forward_Gear{1}
+	state := rolling_drivetrain(10, FIRST)
+	for _ in 0 ..< 20 do sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = second}, broken, {}, 0, STEP)
+	testing.expect_value(test, state.gear, sim.Gear(FIRST))
+
+	state = rolling_drivetrain(10, FIRST)
+	for _ in 0 ..< 6 do sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = second}, SOUND_DRIVETRAIN, {}, 0, STEP)
+	testing.expect_value(test, state.gear, sim.Gear(sim.Neutral{}))
+	for _ in 0 ..< 20 do sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = second}, broken, {}, 0, STEP)
+	testing.expect_value(test, state.gear, sim.Gear(sim.Neutral{}))
 }
 
 // one step in first at a held engine torque, wheels free; the clutch passes about 0.55 of it to the gearbox

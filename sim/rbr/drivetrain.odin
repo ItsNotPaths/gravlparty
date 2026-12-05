@@ -104,6 +104,7 @@ Drivetrain_Health :: struct {
 	starter: bool,
 	battery: f32, // 0 to 1
 	gears:   f32, // 1 sound; the share of their torque limits the gears still hold
+	gearbox: bool, // shifts; broken, the gear in stays in and one out stays out
 }
 
 // what each wheel's tyre does to its spin this step
@@ -212,7 +213,8 @@ step_drivetrain :: proc(
 ) -> (
 	spin_up: [Corner]f32,
 ) {
-	shift_gears(drivetrain, state, controls.gear, step)
+	// a broken gearbox stops a shift under way where it is, as the original did
+	if health.gearbox do shift_gears(drivetrain, state, controls.gear, step)
 	gearing, engaged := gear_ratio(drivetrain, state.gear)
 	gearing *= drivetrain.final_ratio
 	rows := wheel_rows(drivetrain.driven)

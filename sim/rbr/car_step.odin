@@ -53,7 +53,7 @@ rest_car :: proc(car: Car, damage_mode: Damage_Mode, position: [3]f32, orientati
 		tyre.carcass_temperature, tyre.rim_temperature = TYRE_START_TEMPERATURE, TYRE_START_TEMPERATURE
 	}
 	state.drivetrain = {engine_speed = IDLE_SPEED, gear = Neutral{}}
-	state.drivetrain_health = {clutch = 1, brakes = true, starter = true, battery = 1, gears = 1}
+	state.drivetrain_health = {clutch = 1, brakes = true, starter = true, battery = 1, gears = 1, gearbox = true}
 	state.engine = rest_engine(car.engine, 0, 1)
 	state.engine_health = {
 		cylinders       = {{spark = true}, {spark = true}, {spark = true}, {spark = true}},
