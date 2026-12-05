@@ -4,7 +4,7 @@ import "core:math"
 
 // (hole deterministic-math :tags (physics base) :sev missing-system) sin, cos, atan2 and pow come from core:math, which can round differently per platform and C library; ours in plain Odin give the same bits everywhere
 
-// (hole math :tags (physics base) :sev unchecked) curve lookup and gas, ported; not yet checked against the original; ledger: ledger/math.txt
+// (hole math :tags (physics base) :sev unchecked) curve lookup and gas, ported; the curve, gas volume and gas temperature checked against the original, the rest not yet; ledger: ledger/math.txt
 
 // A piecewise linear curve over a fixed axis, flat past both ends. The axis rises strictly.
 sample_curve :: proc(axis: [$Count]f32, values: [Count]f32, position: f32) -> f32 where Count >= 2 {
