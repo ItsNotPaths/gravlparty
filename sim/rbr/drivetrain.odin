@@ -64,7 +64,10 @@ Drivetrain :: struct {
 	forward:        [MAX_FORWARD_GEARS]f32,
 	forward_gears:  int,
 	final_ratio:    f32, // final drive over the drop gear
-	input_inertia:  f32, // kg m2, the gearbox input shaft
+	// kg m2, the gearbox input shaft. RBR's 0.1 is heavy for one: in first it outweighs the four wheels five times
+	// over, and since the synchros give its spin back at every gear going in, cars run faster than in the original,
+	// which threw that spin away; kept as RBR's
+	input_inertia:  f32,
 	output_inertia: f32, // kg m2, the gearbox output shaft
 	// kg m2 each; the original never read the car's WheelInertia (2.0) and spun every wheel at 1.0
 	wheel_inertia:  f32,
