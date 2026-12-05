@@ -56,6 +56,7 @@ Sim :: struct {
 	tick:  Tick,
 	time:  f64, // s on the world clock
 	shift: Gear_Change, // pressed, waiting for the next step to take it
+	report: Car_Report, // the last step's
 }
 
 // What the host hears from the sim; it decides what follows.
@@ -107,7 +108,7 @@ steps_for_frame :: proc(tick: ^Tick, frame_time: f64) -> int {
 	return count
 }
 
-// (hole car-step :tags (physics world) :sev missing-system :needs (car-dataset car collision damage stage)) the car steps in the order read from the original (step_car), the wheels' forces reaching the body in the same step (the original was one step late), the world's solve in place of the original's collision pass; the stage tick and respawn waits every step. Not yet: an output record for the dashboard, sound and replay: engine speed, gear, road speed, boost, coolant temperature, oil level, brakes, battery volts, engine running, steering feedback, distance driven (speed times step; the original summed speed per step with no step), stage time; lamps follow from the controls; ledger: ledger/step.txt
+// (hole car-step :tags (physics world) :sev unchecked :needs (car-dataset car collision damage stage)) the car steps in the order read from the original (step_car), the wheels' forces reaching the body in the same step (the original was one step late), the world's solve in place of the original's collision pass, the respawn's wait every step; each step leaves a Car_Report beside the state (report.odin), the original's dashboard values and the rest; steering feedback joins it with force-feedback; ledger: ledger/step.txt
 step :: proc(sim: ^Sim, controls: Controls, delta_time: f32) -> (events: Events) {
 	count := steps_for_frame(&sim.tick, f64(delta_time)) // once: a range bound is evaluated every pass
 	// a shift is one press, not a held control: one step takes it, even from a frame too short for a step
@@ -121,8 +122,10 @@ step :: proc(sim: ^Sim, controls: Controls, delta_time: f32) -> (events: Events)
 	return
 }
 
-// One fixed step: the car, with the world's solve of the ground and the props inside its step.
+// One fixed step: the car, with the world's solve of the ground and the props inside its step. A host that wants
+// every step's report calls this itself.
 step_once :: proc(sim: ^Sim, controls: Controls, events: ^Events) {
-	step_car(sim.car, sim.tyre, sim.level, &sim.world, sim.assists, &sim.car_state, controls, STEP_TIME, events)
+	step_car(sim.car, sim.tyre, sim.level, &sim.world, sim.assists, &sim.car_state, controls, STEP_TIME, events, &sim.report)
 	sim.time += STEP_TIME
+	sim.report.time = sim.time
 }

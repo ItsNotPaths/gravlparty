@@ -183,7 +183,7 @@ Wheel_Output :: struct {
 	thrown_soil: f32, // m2/s, the tyre's
 	strut_load:  f32, // N along the strut, the spring and damper's
 	tyre_moment: [3]f32, // N m, the tyre's own about the hub
-	touching:    bool,
+	tyre:        Maybe(Tyre_Step), // none off the ground
 }
 
 // a hard stop just past each rubber, measured from the platform as the rubbers are. The original measured it
@@ -217,15 +217,15 @@ update_wheel :: proc(wheel: Wheel, tyre: Tyre, state: ^Wheel_State, pose: Wheel_
 			hub_height  = touch.hub_height,
 			wheel_angle = state.angle,
 		}
-		if result, pressed := update_tyre(tyre, &state.tyre, touch.ground, touching, step); pressed {
-			frame, _ := contact_frame(touch.normal, pose.axle)
-			tyre_force = from_contact_frame(frame, result.force)
-			tyre_torque = from_contact_frame(frame, result.torque)
+		if pressed, has_pressed := update_tyre(tyre, &state.tyre, touch.ground, touching, step).?; has_pressed {
+			result := pressed.output
+			tyre_force = from_contact_frame(pressed.frame, result.force)
+			tyre_torque = from_contact_frame(pressed.frame, result.torque)
 			output.tyre_moment = tyre_torque
 			output.spin_torque = result.spin_torque
 			output.hold_torque = result.hold_torque
 			output.thrown_soil = result.thrown_soil
-			output.touching = true
+			output.tyre = pressed
 		}
 	} else {
 		lift_tyre(&state.tyre)

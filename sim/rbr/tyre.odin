@@ -550,6 +550,16 @@ Tyre_Touch :: struct {
 	wheel_angle: f32, // rad, within one turn either way
 }
 
+// A pressed tyre's step, as it worked it out.
+Tyre_Step :: struct {
+	frame:      Tyre_Frame,
+	motion:     Tyre_Motion,
+	contact:    Tyre_Contact,
+	output:     Tyre_Output,
+	slip_speed: f32, // m/s the patch slides along the road: 0 rolling free, against the travel in wheelspin, with it braking
+	slip_angle: f32, // rad from the tyre's heading to its travel, toward its lateral axis
+}
+
 // which of the eight tread zones touches the road, by the wheel's turn
 tread_zone :: proc(wheel_angle: f32) -> int {
 	return int((wheel_angle + 20 * math.PI) * (4 / math.PI)) & 7
@@ -558,13 +568,13 @@ tread_zone :: proc(wheel_angle: f32) -> int {
 // One step of the tyre on the ground, in the original's order: contact patch and load, the motion, the plough,
 // grip from the ground and the rubber's temperature, then the forces, heat and wear. A tyre off the ground lets its
 // patch go and gives nothing.
-update_tyre :: proc(tyre: Tyre, state: ^Tyre_State, ground: Ground, touch: Tyre_Touch, step: f32) -> (output: Tyre_Output, touching: bool) {
+update_tyre :: proc(tyre: Tyre, state: ^Tyre_State, ground: Ground, touch: Tyre_Touch, step: f32) -> Maybe(Tyre_Step) {
 	frame, upright := contact_frame(touch.normal, touch.axle)
 	zone := tread_zone(touch.wheel_angle)
 	patch, pressed := contact_patch(tyre, state, ground, touch.hub_height, zone)
 	if !upright || !pressed {
 		lift_tyre(state)
-		return
+		return nil
 	}
 	motion := tyre_motion(frame, touch.velocity, touch.axle, touch.spin)
 	state.contact_speed = motion.speed
@@ -596,7 +606,7 @@ update_tyre :: proc(tyre: Tyre, state: ^Tyre_State, ground: Ground, touch: Tyre_
 		tread_area         = patch.tread_area,
 		zone               = zone,
 	}
-	output = tyre_forces(tyre, state, frame, motion, contact, step)
+	output := tyre_forces(tyre, state, frame, motion, contact, step)
 	heat_and_wear(tyre, state, motion, contact, output, step)
 	// only while the tread runs against the ground's way: wheelspin, not braking; the width the tread has sunk, the
 	// groove floor's sink where the tread does not cover
@@ -605,7 +615,14 @@ update_tyre :: proc(tyre: Tyre, state: ^Tyre_State, ground: Ground, touch: Tyre_
 		width := ((patch.sink - patch.floor_sink) * tyre.tread_coverage + patch.floor_sink) * tyre.carcass_width
 		output.thrown_soil = abs(slip_speed) * width
 	}
-	return output, true
+	return Tyre_Step {
+		frame = frame,
+		motion = motion,
+		contact = contact,
+		output = output,
+		slip_speed = slip_speed,
+		slip_angle = math.atan2(motion.lateral, abs(motion.forward)),
+	}
 }
 
 // The patch the tyre presses on the ground, and how the compression shares out between the carcass, the tread

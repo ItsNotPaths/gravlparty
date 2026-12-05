@@ -53,7 +53,7 @@ prop_pose :: proc(link: World_Link, prop: int) -> Body_Pose {
 
 // The car's step in the world, between its new velocity and its move: the world solves its contacts with the ground
 // and the props, and steps the props; each hit damages the car where it struck.
-solve_in_world :: proc(link: ^World_Link, car: Car, state: ^Car_State, step: f32) {
+solve_in_world :: proc(link: ^World_Link, car: Car, state: ^Car_State, step: f32, hits: ^Hit_List) {
 	step_world(link, state.body, step)
 	solved: gravlparty.State
 	read := gravlparty.world_get_state(link.world, CAR_SLOT, &solved)
@@ -62,7 +62,7 @@ solve_in_world :: proc(link: ^World_Link, car: Car, state: ^Car_State, step: f32
 	state.body.orientation = orientation_of(solved.axes)
 	state.body.velocity = solved.velocity
 	state.body.angular_velocity = solved.angular_velocity
-	damage_from_world(link.world, car, state)
+	damage_from_world(link.world, car, state, hits)
 }
 
 // One world step with the car where it is: the props go on.
@@ -219,14 +219,28 @@ throw_part :: proc(world: ^gravlparty.World, car: Body_State, part: gravlparty.F
 }
 
 @(private = "file")
-damage_from_world :: proc(world: ^gravlparty.World, car: Car, state: ^Car_State) {
+damage_from_world :: proc(world: ^gravlparty.World, car: Car, state: ^Car_State, hits: ^Hit_List) {
 	level_hits: [MOST_WORLD_HITS]gravlparty.Level_Hit
 	count: u32
 	read := gravlparty.world_level_hits(world, &level_hits[0], MOST_WORLD_HITS, &count)
-	for struck in level_hits[:count] do if struck.slot == CAR_SLOT do hit(car, state, struck.point, struck.impulse)
+	for struck in level_hits[:count] do if struck.slot == CAR_SLOT {
+		hit(car, state, struck.point, struck.impulse)
+		list_hit(hits, {Struck_Level{}, struck.impulse, struck.speed, struck.point, struck.normal})
+	}
 	pair_hits: [MOST_WORLD_HITS]gravlparty.Hit
 	read_pairs := gravlparty.world_hits(world, &pair_hits[0], MOST_WORLD_HITS, &count)
-	for struck in pair_hits[:count] do if struck.first == CAR_SLOT || struck.second == CAR_SLOT do hit(car, state, struck.point, struck.impulse)
+	for struck in pair_hits[:count] {
+		other: u32
+		if struck.first == CAR_SLOT {
+			other = struck.second
+		} else if struck.second == CAR_SLOT {
+			other = struck.first
+		} else {
+			continue
+		}
+		hit(car, state, struck.point, struck.impulse)
+		list_hit(hits, {Struck_Body{other}, struck.impulse, struck.speed, struck.point, struck.normal})
+	}
 	assert(read && read_pairs)
 }
 

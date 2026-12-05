@@ -333,8 +333,8 @@ slide_force :: proc(tyre: sim.Tyre, state: ^sim.Tyre_State, ground: sim.Ground) 
 	state.in_contact = true
 	state.held_forward = {0, 0, -1}
 	state.deflection = {0.1, 0}
-	output, _ := sim.update_tyre(tyre, state, ground, touching(0.297), 1.0 / 400)
-	return output.force
+	pressed := sim.update_tyre(tyre, state, ground, touching(0.297), 1.0 / 400).? or_else {}
+	return pressed.output.force
 }
 
 // a stopped tyre pushed past its grip slides at kinetic grip of the hard ground on hard ground, and cold rubber
@@ -359,8 +359,8 @@ lifted_tyre_lets_go :: proc(test: ^testing.T) {
 	state := running(320)
 	state.deflection = {0.01, 0.01}
 	state.in_contact = true
-	output, touched := sim.update_tyre(tyre, &state, TARMAC_GROUND, touching(0.4), 1.0 / 400)
-	testing.expect(test, !touched && output.force == {} && state.deflection == {} && !state.in_contact)
+	pressed := sim.update_tyre(tyre, &state, TARMAC_GROUND, touching(0.4), 1.0 / 400)
+	testing.expect(test, pressed == nil && state.deflection == {} && !state.in_contact)
 }
 
 // sliding sideways through soil, the plough adds to the sideways push against the slide
@@ -371,8 +371,8 @@ plough_pushes_back_in_soil :: proc(test: ^testing.T) {
 		state := running(330)
 		force: f32
 		for _ in 0 ..< 200 {
-			output, _ := sim.update_tyre(tyre, &state, ground, touching(0.297, {4, 0, -10}, 10 / 0.315), 1.0 / 400)
-			force = output.force.x
+			pressed := sim.update_tyre(tyre, &state, ground, touching(0.297, {4, 0, -10}, 10 / 0.315), 1.0 / 400).? or_else {}
+			force = pressed.output.force.x
 		}
 		return force
 	}
@@ -390,8 +390,8 @@ spinning_tyre_throws_soil :: proc(test: ^testing.T) {
 	tyre := full_tyre()
 	thrown :: proc(tyre: sim.Tyre, ground: sim.Ground, spin: f32) -> f32 {
 		state := running(320)
-		output, _ := sim.update_tyre(tyre, &state, ground, touching(0.297, {0, 0, -5}, spin), 1.0 / 400)
-		return output.thrown_soil
+		pressed := sim.update_tyre(tyre, &state, ground, touching(0.297, {0, 0, -5}, spin), 1.0 / 400).? or_else {}
+		return pressed.output.thrown_soil
 	}
 	rolling := -5 / tyre.rolling_radius
 	testing.expect(test, thrown(tyre, GRAVEL_GROUND, 2 * rolling) > 0)
