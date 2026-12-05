@@ -3,7 +3,7 @@ package sim
 import "core:math"
 import "core:math/linalg"
 
-// (hole wheel :tags (physics chassis) :sev unchecked :needs (rigid-body collision spring-damper tyre)) geometry, travel, forces to the car, anti-roll bar, ground blend and bumps ported, not yet checked against the original; the corner's own load damage waits in corner-load-damage; ledger: ledger/wheel.txt
+// (hole wheel :tags (physics chassis) :sev unchecked :needs (rigid-body collision spring-damper tyre)) geometry, travel, forces to the car, anti-roll bar, ground blend and bumps ported, the corner's own load damage too, not yet checked against the original; ledger: ledger/wheel.txt
 
 // One corner's suspension: a lower wishbone hinged on the body, a strut from its outer joint up to the top
 // mount, and a steering rod from the hub carrier to the rack. Body points are in the car frame (x to the side,
@@ -23,6 +23,9 @@ Suspension :: struct {
 	strut_length:        f32, // m, top mount to outer joint at no travel, without the spring platform
 	axle_inclination:    f32, // rad, the axle out of the strut's plane: camber
 	bent_camber:         f32, // rad of extra camber at full bend
+	top_mount_load:      Damage_Load, // N along the strut
+	rod_load:            Damage_Load, // N on the hub against the axle
+	bend_load:           Damage_Load, // N m, the tyre's on the hub about its fore and aft line
 	hub_point:           [3]f32, // carrier
 	rod_mount:           [3]f32, // carrier, the steering rod's end
 	rack_mount:          [3]f32, // the rod's other end with the rack centred
@@ -31,6 +34,12 @@ Suspension :: struct {
 	rod_side:            f32, // -1 or 1: which way the carrier turns to meet the rod
 	steered:             bool,
 	inverse_mass:        f32, // 1/kg: the wheel, hub and brake that move with the travel
+}
+
+// A load past least starts to do damage, a load at full does all of it at once.
+Damage_Load :: struct {
+	least: f32,
+	full:  f32,
 }
 
 // What damage has done to one corner, 0 none to 1 full.
@@ -171,6 +180,8 @@ Wheel_Output :: struct {
 	spin_torque: f32, // N m, the tyre's on the wheel's spin, for the drivetrain
 	hold_torque: f32, // N m the standing tyre resists the spin with, for the drivetrain's brakes
 	thrown_soil: f32, // m2/s, the tyre's
+	strut_load:  f32, // N along the strut, the spring and damper's
+	tyre_moment: [3]f32, // N m, the tyre's own about the hub
 	touching:    bool,
 }
 
@@ -209,6 +220,7 @@ update_wheel :: proc(wheel: Wheel, tyre: Tyre, state: ^Wheel_State, pose: Wheel_
 			frame, _ := contact_frame(touch.normal, pose.axle)
 			tyre_force = from_contact_frame(frame, result.force)
 			tyre_torque = from_contact_frame(frame, result.torque)
+			output.tyre_moment = tyre_torque
 			output.spin_torque = result.spin_torque
 			output.hold_torque = result.hold_torque
 			output.thrown_soil = result.thrown_soil
@@ -221,7 +233,6 @@ update_wheel :: proc(wheel: Wheel, tyre: Tyre, state: ^Wheel_State, pose: Wheel_
 	// the wheel moves along the strut under the tyre, the springs and the bar, damped implicitly
 	suspension := suspension_force(wheel.spring_damper, state.damper_wear, state.travel, state.travel_speed)
 	wear_damper(&state.damper_wear, suspension.bump_load, input.damage_sensitivity)
-	// (hole corner-load-damage :tags (physics chassis) :sev missing-system :needs (wheel damage)) nothing bends a corner by its own loads: in the original a hard strut load pushed the top mount up (squared past a limit), a torque on the hub bent it, a side load on the rim past 28 kN shortened the steering rod (fully at 60 kN), each scaled by the setting's corner sensitivity; which loads these are is partly guessed
 	inverse_mass := wheel.suspension.inverse_mass
 	push := input.anti_roll + suspension.force + linalg.dot(tyre_force, pose.strut_axis)
 	speed := (push * inverse_mass * step + state.travel_speed) / (suspension.damping * inverse_mass * step + 1)
@@ -232,6 +243,8 @@ update_wheel :: proc(wheel: Wheel, tyre: Tyre, state: ^Wheel_State, pose: Wheel_
 	highest := wheel.spring_damper.outer_bump_rubber + DROOP_STOP_PAST - platform
 	state.travel = clamp(state.travel + speed * step, lowest, highest)
 	state.travel_speed = speed
+	// the original added the damper's part with the sign the travel takes it away with
+	output.strut_load = suspension.force + suspension.damping * speed
 
 	// the car takes the tyre's force at the hub, less what moved the wheel along the strut
 	output.force = tyre_force - acceleration / inverse_mass * pose.strut_axis
@@ -243,6 +256,31 @@ update_wheel :: proc(wheel: Wheel, tyre: Tyre, state: ^Wheel_State, pose: Wheel_
 	// the original added 20 pi to any angle under 20 pi, so the angle flipped by 20 pi every step
 	state.angle = math.mod(state.angle + input.spin * step, math.TAU)
 	return
+}
+
+// A corner's own loads, scaled by the damage setting, bend it for good: past its limits the top mount goes up (the
+// share squared, added up), the steering rod goes shorter (the most it has met) and the hub bends (added up, one
+// way). The original added up with no step, so damage fills as fast as the steps come. Guesses: which way the
+// original's axle pointed, and that its hub axis is the carrier's fore and aft one.
+load_corner :: proc(damage: ^Corner_Damage, suspension: Suspension, pose: Wheel_Pose, output: Wheel_Output, sensitivity: f32) {
+	strut := sensitivity * output.strut_load
+	if strut > suspension.top_mount_load.least {
+		past := share_past(suspension.top_mount_load, strut)
+		damage.top_mount_up = min(damage.top_mount_up + past * past, 1)
+	}
+	side := -sensitivity * linalg.dot(output.force, pose.axle)
+	if side > suspension.rod_load.least {
+		damage.rod = max(damage.rod, min(share_past(suspension.rod_load, side), 1))
+	}
+	bend := sensitivity * linalg.dot(output.tyre_moment, pose.carrier * [3]f32{0, 1, 0})
+	if bend > suspension.bend_load.least {
+		damage.bend = clamp(damage.bend - share_past(suspension.bend_load, bend), -1, 1)
+	}
+}
+
+@(private = "file")
+share_past :: proc(limits: Damage_Load, load: f32) -> f32 {
+	return (load - limits.least) / (limits.full - limits.least)
 }
 
 @(private = "file")

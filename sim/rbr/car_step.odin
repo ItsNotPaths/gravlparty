@@ -117,6 +117,7 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 			damage_sensitivity = DAMAGE_SETTINGS[state.damage.mode].damper_sensitivity,
 		}
 		output := update_wheel(wheel, tyre, &wheel_state, pose, wheel_contact(level, link^, tyre, body^, pose, wheel_state), input, step)
+		load_corner(&state.corners[corner], wheel.suspension, pose, output, DAMAGE_SETTINGS[state.damage.mode].corner_sensitivity)
 		force += linalg.quaternion_mul_vector3(to_world, output.force)
 		torque += linalg.quaternion_mul_vector3(to_world, output.moment)
 		state.drags[corner] = {sense * output.spin_torque, output.hold_torque}

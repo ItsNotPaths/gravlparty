@@ -196,3 +196,48 @@ ground_blend_ends_are_one_surface :: proc(test: ^testing.T) {
 	testing.expect_value(test, hard, 0)
 	testing.expect_value(test, soil, 0)
 }
+
+CORNER_LIMITS :: sim.Suspension {
+	top_mount_load = {least = 32000, full = 70000},
+	rod_load = {least = 28000, full = 60000},
+	bend_load = {least = 8000, full = 60000},
+}
+
+// a hub pushed in hard, the strut loaded past its limit and the tyre's moment on the hub past its own
+HARD_HIT :: sim.Wheel_Output {
+	force       = {-61000, 0, 0},
+	strut_load  = 51000,
+	tyre_moment = {0, 34000, 0},
+}
+
+@(test)
+corner_loads_do_nothing_with_damage_off :: proc(test: ^testing.T) {
+	damage: sim.Corner_Damage
+	sim.load_corner(&damage, CORNER_LIMITS, straight_pose(), HARD_HIT, 0)
+	testing.expect_value(test, damage, sim.Corner_Damage{})
+}
+
+@(test)
+corner_loads_bend_for_good :: proc(test: ^testing.T) {
+	damage: sim.Corner_Damage
+	for _ in 0 ..< 10 do sim.load_corner(&damage, CORNER_LIMITS, straight_pose(), HARD_HIT, 1)
+	testing.expect_value(test, damage.top_mount_up, 1) // a quarter a step, stopped at full
+	testing.expect_value(test, damage.rod, 1)
+	testing.expect_value(test, damage.bend, -1)
+
+	sim.load_corner(&damage, CORNER_LIMITS, straight_pose(), sim.Wheel_Output{force = {-30000, 0, 0}}, 1)
+	testing.expect_value(test, damage.rod, 1) // a lighter push leaves the worst it met
+}
+
+@(test)
+corner_loads_under_the_limits_do_nothing :: proc(test: ^testing.T) {
+	damage: sim.Corner_Damage
+	light := sim.Wheel_Output{force = {-27000, 0, 0}, strut_load = 31000, tyre_moment = {0, -50000, 0}}
+	sim.load_corner(&damage, CORNER_LIMITS, straight_pose(), light, 1)
+	testing.expect_value(test, damage, sim.Corner_Damage{}) // the hub bends one way only
+}
+
+@(private = "file")
+straight_pose :: proc() -> sim.Wheel_Pose {
+	return {carrier = 1, axle = {1, 0, 0}, strut_axis = {0, 0, -1}}
+}
