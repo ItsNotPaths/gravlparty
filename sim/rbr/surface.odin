@@ -35,6 +35,11 @@ Bounce :: struct {
 	restitution_fast: f32,
 }
 
+// A hit's bounce off a solid surface at closing speed (m/s): slow to fast by 20 m/s.
+bounce_at :: proc(bounce: Bounce, closing: f32) -> f32 {
+	return math.lerp(bounce.restitution_slow, bounce.restitution_fast, clamp(closing / 20, 0, 1))
+}
+
 // a surface the car passes through, such as brush: a soft spring holds it back, it never bounces it. The
 // original kept these two values in the restitution fields and told the cases apart by a flag.
 Give :: struct {

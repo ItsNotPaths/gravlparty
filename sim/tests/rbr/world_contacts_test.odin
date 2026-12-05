@@ -94,3 +94,33 @@ a_torn_off_part_at_rest_sleeps :: proc(test: ^testing.T) {
 	for _ in 0 ..< 200 do sim.step_world(&link, state.body, 1.0 / 128)
 	testing.expect_value(test, sim.slot_pose(link, slot), lying)
 }
+
+// A swinging door meets the ground under it, and tears off when the car drops it on the ground hard; its own car's
+// hull, around it, is never in its way.
+@(test)
+a_swinging_door_meets_the_ground_never_its_own_car :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	ground := [?]sim.Ground_Triangle {
+		{corners = {{-200, -200, 0}, {200, -200, 0}, {200, 200, 0}}},
+		{corners = {{-200, -200, 0}, {200, 200, 0}, {-200, 200, 0}}},
+	}
+	maps := make([]sim.Surface_Map, 1, context.temp_allocator)
+	materials := [1]sim.Material{{kind = .Gravel, response = sim.Bounce{}}}
+	level := sim.Level{ground = ground[:], ground_grid = sim.build_ground_grid(ground[:], context.temp_allocator), surface_maps = maps, materials = materials[:]}
+	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]f32{0.0002, 0, 0, 0, 0.0002, 0, 0, 0, 0.0002}}, hull = cube_hull(test, {})}
+	car.hinges[.Door_Left] = {axis = {0, 0, 1}, point = {-1, 0, 0}, lever = {0, -0.5, 0}, rest = 1, inertia = 2, mass = 20, hull = cube_hull(test, {})}
+	for check in ([3]struct {
+			height, fall: f32,
+			torn:         bool,
+		}{{50, 6, false}, {0.99, 0, false}, {0.99, 6, true}}) {
+		state := sim.Car_State{body = {position = {0, 0, check.height}, orientation = 1, velocity = {0, 0, -check.fall}}}
+		state.hinges[.Door_Left] = {phase = .Swinging, speed = 1}
+		link, started := sim.start_world(car, level, state.body, context.temp_allocator)
+		if !testing.expect(test, started) do return
+		sim.touch_hinges(link, level, car, &state, 1.0 / 128)
+		door := state.hinges[.Door_Left]
+		testing.expectf(test, (door.phase == .Torn_Off) == check.torn, "%v: %v", check, door)
+		testing.expectf(test, check.torn || door.speed == 1, "%v: the door's swing along the ground changed: %v", check, door)
+		sim.end_world(link, context.temp_allocator)
+	}
+}

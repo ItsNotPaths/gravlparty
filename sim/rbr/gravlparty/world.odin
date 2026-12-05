@@ -93,6 +93,17 @@ Cast :: struct {
 	index:    u32,
 }
 
+// a body's touch: normal the way out for it; depth < 0 a gap its motion can close in the step; velocity the other
+// side's, at point; on and index as a cast's
+Touch :: struct {
+	point:    [3]f32,
+	normal:   [3]f32,
+	depth:    f32, // m
+	velocity: [3]f32,
+	on:       Cast_On,
+	index:    u32,
+}
+
 // two slots the last step pushed apart; normal: the way out for first
 Hit :: struct {
 	first:   u32,
@@ -121,7 +132,7 @@ Kind :: enum u32 {
 
 #assert(size_of(State) == 72 && size_of(Input) == 24 && size_of(Piece) == 16 && size_of(Free_Body) == 48)
 #assert(size_of(Level_Triangle) == 40 && size_of(Prop_Model) == 72 && size_of(Prop_Placement) == 52)
-#assert(size_of(Cast) == 48 && size_of(Hit) == 40 && size_of(Level_Hit) == 36)
+#assert(size_of(Cast) == 48 && size_of(Touch) == 48 && size_of(Hit) == 40 && size_of(Level_Hit) == 36)
 
 @(default_calling_convention = "c")
 foreign world_library {
@@ -140,6 +151,7 @@ foreign world_library {
 	world_get_prop_state :: proc(world: ^World, index: u32, out: ^State) -> bool ---
 	world_slot_prop :: proc(world: ^World, slot: u32, index: ^u32) -> bool ---
 	world_cast_for_slot :: proc(world: ^World, slot: u32, from, to: ^[3]f32, out: ^Cast, found: ^bool) -> bool ---
+	world_touches :: proc(world: ^World, slot: u32, body: ^Free_Body, pose: ^State, step: f32, out: [^]Touch, limit: u32, count: ^u32) -> bool ---
 	world_hits :: proc(world: ^World, out: [^]Hit, limit: u32, count: ^u32) -> bool ---
 	world_level_hits :: proc(world: ^World, out: [^]Level_Hit, limit: u32, count: ^u32) -> bool ---
 }

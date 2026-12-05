@@ -3,7 +3,7 @@ package sim
 import "core:math"
 import "core:math/linalg"
 
-// (hole loose-parts :tags (physics vehicle) :sev unchecked :needs (rigid-body collision)) doors, bonnet and exhaust swinging on their hinges, bumpers and wing wobbling on their mounts, ported, run each step after the body; they push nothing back on the car; a part torn off is a body of its own in the world; the contacts a swinging part takes on its own hull while on the car, and the impulse that tears a door off along its hinge (docs/part_bodies.new.md), are not ported; ledger: ledger/loose_parts.txt
+// (hole loose-parts :tags (physics vehicle) :sev unchecked :needs (rigid-body collision)) doors, bonnet and exhaust swinging on their hinges, bumpers and wing wobbling on their mounts, ported, run each step after the body; they push nothing back on the car; a part torn off is a body of its own in the world; a swinging part meets the world on its own hull and its hinge takes the touch, the car none of it; ledger: ledger/loose_parts.txt
 
 Hinged_Part :: enum {
 	Door_Left,
@@ -43,6 +43,7 @@ Hinge :: struct {
 	mass:        f32, // kg
 	stop:        Maybe(Hinge_Stop),
 	starts_free: bool, // the exhaust swings from the start
+	break_chain: bool, // the exhaust: a touch swings it, never tears it off
 	hull:        Hull, // from the part's centre, in its own frame
 	sleep:       Maybe(Sleep_Rule), // torn off
 }
@@ -120,6 +121,36 @@ stop_torque :: proc(stop: Hinge_Stop, centre: ^f32, angle, speed: f32) -> f32 {
 	}
 	if over == 0 do return 0
 	return -over * stop.stiffness - speed * stop.damping
+}
+
+HINGE_HOLD :: 2000.0 // N s, the push along its axis a hinge holds; past it the part tears off
+
+// What a swinging part meets: normal the way out for the part; depth < 0 a gap.
+Part_Touch :: struct {
+	point:    [3]f32,
+	normal:   [3]f32,
+	depth:    f32, // m
+	velocity: [3]f32, // m/s, the other side's at point
+	bounce:   Bounce,
+}
+
+// A touch on a swinging part, with the car's mass behind it and the part's own give at the point: swung into a tree
+// it bounces off; pushed along its axis, where its swing cannot give way, it takes the car's whole push and tears off
+// past HINGE_HOLD (a door dragged on the ground). The original left the part's give out, so every touch flung the
+// part at its top speed, and it gave the car the push along the axis up to HINGE_HOLD (a scraped door lifted the car
+// as it tore); here the car feels none of it. Friction is left out.
+hinge_touch :: proc(hinge: Hinge, state: ^Hinge_State, car: Body, car_state: Body_State, touch: Part_Touch, step: f32) {
+	if state.phase != .Swinging do return
+	axis := linalg.quaternion_mul_vector3(car_state.orientation, hinge.axis)
+	arm := touch.point - (car_state.position + linalg.quaternion_mul_vector3(car_state.orientation, hinge.point))
+	swing_reach := linalg.dot(touch.normal, linalg.cross(axis, arm)) // m/s along the normal per rad/s of swing
+	approach := linalg.dot(touch.normal, point_velocity(car_state, touch.point) - touch.velocity) + state.speed * swing_reach
+	// parting, or a gap it does not close this step
+	if approach >= 0 || touch.depth < approach * step do return
+	give := inverse_mass_at(car, car_state, touch.point, touch.normal) + swing_reach * swing_reach / hinge.inertia
+	impulse := -(1 + bounce_at(touch.bounce, -approach)) * approach / give
+	state.speed = clamp(state.speed + impulse * swing_reach / hinge.inertia, -HINGE_TOP_SPEED, HINGE_TOP_SPEED)
+	if !hinge.break_chain && abs(impulse * linalg.dot(touch.normal, axis)) > HINGE_HOLD do state.phase = .Torn_Off
 }
 
 // The part's centre and orientation in the car frame, for drawing it.

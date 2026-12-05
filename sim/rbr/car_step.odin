@@ -157,6 +157,7 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	measure_accelerations(body, step)
 	for &hinge, part in state.hinges do step_hinge(car.hinges[part], &hinge, body^, step)
 	for &mount, part in state.mounts do step_mount(car.mounts[part], &mount, body^, step)
+	touch_hinges(link^, level, car, state, step)
 	throw_torn_parts(link, car, state)
 	update_recovery_timers(&state.recovery, touching, nil, step)
 	if len(level.route_spline) >= 2 do state.progress = nearest_progress(level.route_spline, body.position, state.progress)

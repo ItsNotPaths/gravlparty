@@ -187,6 +187,57 @@ throw_torn_parts :: proc(link: ^World_Link, car: Car, state: ^Car_State) {
 	}
 }
 
+MOST_PART_TOUCHES :: 32 // a step, per part; the rest are not felt
+BODY_BOUNCE :: Bounce{} // a torn part or another car carries no material here: a dead touch
+
+// Each swinging part meets the world where it hangs on the car: the ground, the props and the other bodies, never
+// its own car; its hinge takes each touch.
+touch_hinges :: proc(link: World_Link, level: Level, car: Car, state: ^Car_State, step: f32) {
+	body := state.body
+	for hinge, part in car.hinges {
+		swing := &state.hinges[part]
+		if swing.phase != .Swinging do continue
+		position, orientation := hinge_pose(hinge, swing^)
+		centre := body.position + linalg.quaternion_mul_vector3(body.orientation, position)
+		hinge_point := body.position + linalg.quaternion_mul_vector3(body.orientation, hinge.point)
+		spin := linalg.quaternion_mul_vector3(body.orientation, hinge.axis * swing.speed)
+		moving := Body_State {
+			position         = centre,
+			orientation      = body.orientation * orientation,
+			velocity         = point_velocity(body, centre) + linalg.cross(spin, centre - hinge_point),
+			angular_velocity = body.angular_velocity + spin,
+		}
+		pose := world_state(moving)
+		part_body := free_body_of(hinge.mass, 1, hinge.hull.points)
+		touches: [MOST_PART_TOUCHES]gravlparty.Touch
+		count: u32
+		found := gravlparty.world_touches(link.world, CAR_SLOT, &part_body, &pose, step, &touches[0], MOST_PART_TOUCHES, &count)
+		assert(found)
+		for touch in touches[:count] {
+			bounce, solid := touch_bounce(level, link, touch)
+			if solid do hinge_touch(hinge, swing, car.body, body, {touch.point, touch.normal, touch.depth, touch.velocity, bounce}, step)
+		}
+	}
+}
+
+// What a touch met bounces it as its surface does; a surface that gives, as brush, is passed through.
+@(private = "file")
+touch_bounce :: proc(level: Level, link: World_Link, touch: gravlparty.Touch) -> (bounce: Bounce, solid: bool) {
+	material: u8
+	prop := touch.index
+	switch touch.on {
+	case .Level:
+		surfaces, blend := ground_surfaces_at(level, level.ground[link.ground_of[touch.index]], touch.point)
+		material = surfaces[blend >= 0.5 ? 1 : 0]
+	case .Slot:
+		if !gravlparty.world_slot_prop(link.world, touch.index, &prop) do return BODY_BOUNCE, true
+		material = level.prop_shapes[level.props[prop].shape].material
+	case .Prop:
+		material = level.prop_shapes[level.props[prop].shape].material
+	}
+	return level.materials[material].response.(Bounce)
+}
+
 // Where a world slot's body is now: a part torn off.
 slot_pose :: proc(link: World_Link, slot: u32) -> Body_Pose {
 	state: gravlparty.State
