@@ -54,6 +54,7 @@ rest_car :: proc(car: Car, damage_mode: Damage_Mode, position: [3]f32, orientati
 	}
 	state.drivetrain = rest_drivetrain(IDLE_SPEED)
 	state.drivetrain_health = {clutch = 1, brakes = true, starter = true, battery = 1, gears = 1, gearbox = true}
+	for &gear in state.drivetrain_health.gear_wear do gear = 1
 	state.engine = rest_engine(car.engine, 0, 1)
 	state.engine_health = {
 		cylinders       = {{spark = true}, {spark = true}, {spark = true}, {spark = true}},
@@ -104,8 +105,10 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	engine_torque := turn_engine(car.engine, &state.engine, engine_controls, state.engine_health, state.drivetrain.speeds[.Engine], abs(road_speed), step)
 	starter := starter_share(state.drivetrain.speeds[.Engine], commands.drivetrain.starter, state.drivetrain_health)
 	drive.commands, drive.engine_torque, drive.starter = commands, engine_torque, starter
-	spin_up := step_drivetrain(car.drivetrain, car.engine.inertia, &state.drivetrain, commands.drivetrain, state.drivetrain_health, state.drags, engine_torque, step)
-	drain_battery(&state.drivetrain_health, starter, DAMAGE_SETTINGS[state.damage.mode].drivetrain_wear, step)
+	spin_up, lock := step_drivetrain(car.drivetrain, car.engine.inertia, &state.drivetrain, commands.drivetrain, state.drivetrain_health, state.drags, engine_torque, step)
+	wear := DAMAGE_SETTINGS[state.damage.mode].drivetrain_wear
+	drain_battery(&state.drivetrain_health, starter, wear, step)
+	if jolt, jolted := lock.?; jolted do wear_gear(&state.drivetrain_health, &state.drivetrain.wear_seed, jolt, wear)
 
 	bars: [Corner]f32
 	front := anti_roll_forces(car.front_anti_roll, {bar_travel_of(car, state, .Front_Left), bar_travel_of(car, state, .Front_Right)})

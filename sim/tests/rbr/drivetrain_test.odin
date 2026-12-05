@@ -46,6 +46,7 @@ SOUND_DRIVETRAIN :: sim.Drivetrain_Health {
 	battery = 1,
 	gears   = 1,
 	gearbox = true,
+	gear_wear = {0 ..< sim.GEAR_SLOTS = 1},
 }
 ENGINE_INERTIA :: 0.1
 FIRST :: sim.Forward_Gear{0}
@@ -297,7 +298,7 @@ front_right_drive_with_a_broken_half_shaft :: proc(front: sim.Differential) -> (
 	wheels: [sim.Corner]sim.Wheel_Drag
 	for &wheel in wheels do wheel.spin_torque = -200
 	wheels[.Front_Right].spin_torque = -3000
-	spin_up := sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = FIRST, locks = #partial {.Front = 1}}, health, wheels, 300, STEP)
+	spin_up, _ := sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = FIRST, locks = #partial {.Front = 1}}, health, wheels, 300, STEP)
 	return spin_up[.Front_Right] - wheels[.Front_Right].spin_torque, state
 }
 
@@ -406,4 +407,97 @@ gear_in_carries_the_clutch :: proc(test: ^testing.T) {
 	sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = FIRST}, SOUND_DRIVETRAIN, held, 0, STEP)
 	testing.expectf(test, abs(state.speeds[.Input]) < 1e-3, "the input shaft turned: %v", state.speeds)
 	testing.expect(test, state.speeds[.Engine] < 300, "the clutch slowed the engine")
+}
+
+// Going in through its synchro, first takes a jolt of all the momentum the synchro took off the input shaft, once.
+@(test)
+gear_going_in_reports_its_jolt :: proc(test: ^testing.T) {
+	drivetrain := xsara_drivetrain()
+	state := rolling_drivetrain(drivetrain, 0, FIRST)
+	idle := f32(300)
+	state.speeds[.Engine], state.speeds[.Input] = idle, idle
+	locks: [dynamic]sim.Gear_Lock
+	defer delete(locks)
+	for _ in 0 ..< 400 {
+		_, lock := sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = FIRST, clutch = 1}, SOUND_DRIVETRAIN, {}, 0, STEP)
+		if jolt, jolted := lock.?; jolted do append(&locks, jolt)
+	}
+	if !testing.expect_value(test, len(locks), 1) do return
+	testing.expect_value(test, locks[0].slot, 1)
+	taken := drivetrain.input_inertia * (idle - state.speeds[.Input])
+	testing.expectf(test, abs(abs(locks[0].impulse) - taken) < 1e-2 * taken, "jolt %v against %v", locks[0].impulse, taken)
+}
+
+// A gear taken out partway through its synchro's work leaves none of it to the next time it goes in.
+@(test)
+a_gear_out_mid_sync_starts_its_jolt_again :: proc(test: ^testing.T) {
+	drivetrain := xsara_drivetrain()
+	state := rolling_drivetrain(drivetrain, 0, FIRST)
+	idle := f32(300)
+	state.speeds[.Engine], state.speeds[.Input] = idle, idle
+	open_clutch := sim.Drivetrain_Controls{gear = FIRST, clutch = 1}
+	for _ in 0 ..< 3 do sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, open_clutch, SOUND_DRIVETRAIN, {}, 0, STEP)
+	state.gear = sim.Neutral{}
+	sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = sim.Neutral{}, clutch = 1}, SOUND_DRIVETRAIN, {}, 0, STEP)
+	state.gear = FIRST
+	from := state.speeds[.Input]
+	for _ in 0 ..< 400 {
+		_, lock := sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, open_clutch, SOUND_DRIVETRAIN, {}, 0, STEP)
+		jolt, jolted := lock.?
+		if !jolted do continue
+		taken := drivetrain.input_inertia * (from - state.speeds[.Input])
+		testing.expectf(test, abs(abs(jolt.impulse) - taken) < 1e-2 * taken, "jolt %v against %v", jolt.impulse, taken)
+		return
+	}
+	testing.expect(test, false, "first never went in")
+}
+
+// In gear, a slipping clutch that grips again jolts the gear; one that keeps gripping does not.
+@(test)
+clutch_gripping_again_reports_a_jolt :: proc(test: ^testing.T) {
+	drivetrain := xsara_drivetrain()
+	state := rolling_drivetrain(drivetrain, 10, FIRST)
+	state.speeds[.Engine] += 50
+	slipping := sim.Drivetrain_Controls{gear = FIRST, clutch = 0.9}
+	_, lock := sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, slipping, SOUND_DRIVETRAIN, {}, 0, STEP)
+	testing.expect(test, lock == nil, "a slipping clutch jolted")
+	testing.expect(test, state.clutch_slipping)
+	for _ in 0 ..< 100 {
+		_, lock = sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = FIRST}, SOUND_DRIVETRAIN, {}, 0, STEP)
+		if lock != nil do break
+	}
+	jolt, jolted := lock.?
+	testing.expect(test, jolted && jolt.slot == 1 && jolt.impulse != 0, "no jolt as the clutch gripped")
+	_, lock = sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = FIRST}, SOUND_DRIVETRAIN, {}, 0, STEP)
+	testing.expect(test, lock == nil, "a gripping clutch jolted again")
+}
+
+// The original's generator from its seed: the first draws are 48220 and 4381 of 100001. No wear setting, no wear.
+@(test)
+gear_wear_draws_as_the_original :: proc(test: ^testing.T) {
+	health := SOUND_DRIVETRAIN
+	seed := u32(sim.WEAR_SEED)
+	jolt := f32(1500 * sim.WEAR_SCALE)
+	expected := 1 - jolt * jolt * 0.48220
+	sim.wear_gear(&health, &seed, {slot = 2, impulse = -1500}, 1)
+	testing.expectf(test, abs(health.gear_wear[2] - expected) < 1e-6, "second gear %v against %v", health.gear_wear[2], expected)
+	testing.expect_value(test, health.gear_wear[1], 1)
+	expected -= jolt * jolt * 0.04381
+	sim.wear_gear(&health, &seed, {slot = 2, impulse = 1500}, 1)
+	testing.expectf(test, abs(health.gear_wear[2] - expected) < 1e-6, "second gear %v against %v", health.gear_wear[2], expected)
+
+	sim.wear_gear(&health, &seed, {slot = 2, impulse = 1e6}, 0)
+	testing.expectf(test, abs(health.gear_wear[2] - expected) < 1e-6, "worn with wear off: %v", health.gear_wear[2])
+	sim.wear_gear(&health, &seed, {slot = 2, impulse = 1e6}, 1)
+	testing.expect_value(test, health.gear_wear[2], 0)
+}
+
+// a worn first jumps out under a load a sound second holds
+@(test)
+each_gear_holds_by_its_own_wear :: proc(test: ^testing.T) {
+	worn := SOUND_DRIVETRAIN
+	worn.gear_wear[1] = 0.02
+	testing.expect_value(test, gear_after_a_step(worn, 500), sim.Gear(sim.Neutral{}))
+	worn.gear_wear[1], worn.gear_wear[2] = 1, 0.02
+	testing.expect_value(test, gear_after_a_step(worn, 500), sim.Gear(FIRST))
 }

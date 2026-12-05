@@ -2,7 +2,7 @@ package sim
 
 import "core:math"
 
-// (hole drivetrain :tags (physics powertrain) :sev unchecked :needs (engine)) ported: gears and shifting, clutch, differentials, brakes, starter; a parts graph in place of the original's solve; the shift timer, brakes, starter and its battery drain checked against the original, the four wheel solve (clutch out) checked before the parts graph; gears jump out past their torque; gear wear not ported yet; ledger: ledger/drivetrain.txt
+// (hole drivetrain :tags (physics powertrain) :sev unchecked :needs (engine)) ported: gears and shifting, clutch, differentials, brakes, starter; a parts graph in place of the original's solve; the shift timer, brakes, starter and its battery drain checked against the original, the four wheel solve (clutch out) checked before the parts graph; gears jump out past their torque; gears wear as they go in and as the clutch grips again; ledger: ledger/drivetrain.txt
 
 // Every spinning part is a body with its own inertia. The engine turns the gearbox's input shaft through the clutch,
 // the gear in mesh turns the output shaft once its synchro has brought the two to speed, the final drive turns the centre differential's carrier, which splits to
@@ -18,6 +18,8 @@ import "core:math"
 // whose drive came off.
 
 MAX_FORWARD_GEARS :: 6
+// reverse, then the forward gears
+GEAR_SLOTS :: 1 + MAX_FORWARD_GEARS
 
 Neutral :: struct {}
 Reverse :: struct {}
@@ -145,6 +147,9 @@ Drivetrain_State :: struct {
 	gear:               Gear, // engaged; neutral between gears
 	shift:              Maybe(Shift),
 	last_engine_torque: f32, // N m, for the two step mean
+	syncing:            Maybe(f32), // N s the synchro has passed bringing the gear to speed so far
+	clutch_slipping:    bool,
+	wear_seed:          u32, // the original's generator for gear wear
 }
 
 Drivetrain_Controls :: struct {
@@ -162,6 +167,7 @@ Drivetrain_Health :: struct {
 	starter: bool,
 	battery: f32, // 0 to 1
 	gears:   f32, // 1 sound; the share of their torque limits the gears still hold
+	gear_wear: [GEAR_SLOTS]f32, // 1 sound; each gear's own share, worn as it goes in
 	gearbox: bool, // shifts; broken, the gear in stays in and one out stays out
 	broken_half_shafts: bit_set[Corner], // the wheel rolls free of its side gear
 }
@@ -222,7 +228,37 @@ add_link :: proc(links: ^Links, row: [Part]f32, hold: Hold) {
 
 // standing in neutral, the clutch in and the gearbox's input shaft turning with the engine
 rest_drivetrain :: proc(engine_speed: f32) -> Drivetrain_State {
-	return {speeds = #partial {.Engine = engine_speed, .Input = engine_speed}, gear = Neutral{}}
+	return {speeds = #partial {.Engine = engine_speed, .Input = engine_speed}, gear = Neutral{}, wear_seed = WEAR_SEED}
+}
+
+// Every car started from the same seed; the original drew from it only to wear gears.
+WEAR_SEED :: 0x130807
+WEAR_SCALE :: 0.0005
+
+// a gear taking a jolt: going in through its synchro, or the clutch gripping again
+Gear_Lock :: struct {
+	slot:    int,
+	impulse: f32, // N s
+}
+
+gear_slot :: proc(gear: Gear) -> (slot: int, has_slot: bool) {
+	switch selected in gear {
+	case Neutral:
+		return 0, false
+	case Reverse:
+		return 0, true
+	case Forward_Gear:
+		return 1 + selected.index, selected.index >= 0 && selected.index < MAX_FORWARD_GEARS
+	}
+	return 0, false
+}
+
+// The gear loses the square of its jolt times a draw of 0 to 1, scaled by the damage setting's wear.
+wear_gear :: proc(health: ^Drivetrain_Health, seed: ^u32, lock: Gear_Lock, wear: f32) {
+	seed^ = seed^ * 0x2000081 + 0xe623f41d
+	draw := f64(seed^ % 100001) * f64(f32(1e-5))
+	jolt := f64(abs(lock.impulse)) * f64(wear) * f64(f32(WEAR_SCALE))
+	health.gear_wear[lock.slot] = clamp(f32(f64(health.gear_wear[lock.slot]) - jolt * jolt * draw), 0, 1)
 }
 
 gear_ratio :: proc(drivetrain: Drivetrain, gear: Gear) -> (ratio: f32, engaged: bool) {
@@ -255,7 +291,7 @@ shift_gears :: proc(drivetrain: Drivetrain, state: ^Drivetrain_State, wanted: Ge
 }
 
 // One step of the drivetrain, given the engine's torque at the speed the drivetrain kept. Returns the torque that
-// spun each wheel up, for the car's reaction.
+// spun each wheel up, for the car's reaction, and a gear's jolt when one went in or the clutch gripped again.
 step_drivetrain :: proc(
 	drivetrain: Drivetrain,
 	engine_inertia: f32,
@@ -267,6 +303,7 @@ step_drivetrain :: proc(
 	step: f32,
 ) -> (
 	spin_up: [Corner]f32,
+	lock: Maybe(Gear_Lock),
 ) {
 	// a broken gearbox stops a shift under way where it is, as the original did
 	if health.gearbox do shift_gears(drivetrain, state, controls.gear, step)
@@ -282,13 +319,11 @@ step_drivetrain :: proc(
 	// the clutch first, for the torque through it
 	add_link(&links, geared_row(.Engine, .Input, 1), Capped{(1 - controls.clutch) * health.clutch * drivetrain.clutch})
 	ratio, engaged := gear_ratio(drivetrain, state.gear)
+	meshed := false
 	if engaged {
 		mesh := geared_row(.Input, .Output, ratio)
-		if abs(row_speed(mesh, state.speeds)) <= MESHED_SPEED {
-			add_link(&links, mesh, Rigid{})
-		} else {
-			add_link(&links, mesh, Capped{SYNCHRO_TORQUE})
-		}
+		meshed = abs(row_speed(mesh, state.speeds)) <= MESHED_SPEED
+		add_link(&links, mesh, meshed ? Rigid{} : Capped{SYNCHRO_TORQUE})
 	}
 	add_link(&links, geared_row(.Output, CARRIER_PARTS[driving_differential(drivetrain.driven)], drivetrain.final_ratio), Rigid{})
 	for differential, position in drivetrain.differentials {
@@ -318,15 +353,29 @@ step_drivetrain :: proc(
 
 	old_spins := wheel_spins(state^)
 	for &speed, part in state.speeds do speed += forces[part] / inertia[part] * step
-	impulses := solve_links(links, inertia, &state.speeds, step)
-	if engaged {
+	impulses, grips := solve_links(links, inertia, &state.speeds, step)
+	slot, has_slot := gear_slot(state.gear)
+	clutch_slipping := grips[0] != .Gripping
+	if engaged && has_slot {
+		// the mesh is the link after the clutch
+		if !meshed do state.syncing = (state.syncing.? or_else 0) + impulses[1]
+		if synced, was_syncing := state.syncing.?; meshed && was_syncing {
+			lock = Gear_Lock{slot, synced}
+			state.syncing = nil
+		} else if meshed && state.clutch_slipping && !clutch_slipping {
+			lock = Gear_Lock{slot, impulses[0]}
+		}
 		through := -impulses[0] / step
-		if through < health.gears * drivetrain.gear_torque_least || through > health.gears * drivetrain.gear_torque_most do state.gear = Neutral{}
+		held := health.gears * health.gear_wear[slot]
+		if through < held * drivetrain.gear_torque_least || through > held * drivetrain.gear_torque_most do state.gear = Neutral{}
+	} else {
+		state.syncing = nil
 	}
+	state.clutch_slipping = clutch_slipping
 	for corner in Corner {
 		spin_up[corner] = drivetrain.wheel_inertia * (state.speeds[WHEEL_PARTS[corner]] - old_spins[corner]) / step
 	}
-	return spin_up
+	return spin_up, lock
 }
 
 // a row holding the first part at the ratio times the second's speed
@@ -393,9 +442,8 @@ Grip :: enum {
 // Each link's impulse this step, N s, applied to the speeds. Every link first grips. Each pass then changes the one
 // link most in the wrong: a gripping one pushing furthest past its torque slips at it, the way it was pushing; a
 // slipping one whose side overtakes the other grips again. One at a time, so the passes cannot go round in a ring.
-solve_links :: proc(links: Links, inertia: [Part]f32, speeds: ^[Part]f32, step: f32) -> (impulses: [MAX_LINKS]f32) {
+solve_links :: proc(links: Links, inertia: [Part]f32, speeds: ^[Part]f32, step: f32) -> (impulses: [MAX_LINKS]f32, grips: [MAX_LINKS]Grip) {
 	free := speeds^
-	grips: [MAX_LINKS]Grip
 	for _ in 0 ..< GRIP_PASSES {
 		impulses = solve_gripping(links, grips, inertia, free, step)
 		speeds^ = free
@@ -423,7 +471,7 @@ solve_links :: proc(links: Links, inertia: [Part]f32, speeds: ^[Part]f32, step: 
 			grips[index] = .Gripping
 		}
 	}
-	return impulses
+	return impulses, grips
 }
 
 // The gripping links' impulses solved together so each holds its row at no speed, with the slipping ones at their
