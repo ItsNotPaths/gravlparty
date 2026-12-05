@@ -60,8 +60,8 @@ Control_Test :: struct {
 }
 
 control_test :: proc(assists: sim.Assists, gear: sim.Gear, engine_speed: f32, spin: f32 = 0) -> Control_Test {
-	drive := rolling_drivetrain(spin, gear)
-	drive.engine_speed = engine_speed
+	drive := rolling_drivetrain(xsara_drivetrain(), spin, gear)
+	drive.speeds[.Engine] = engine_speed
 	return {gravel_control_unit(), assists, limited_engine(), drive, {wanted = gear}}
 }
 
@@ -154,13 +154,13 @@ auto_clutch_opens_at_idle_and_closes_at_its_rate :: proc(test: ^testing.T) {
 	fixture := control_test({.Clutch_Help}, FIRST, 150)
 	testing.expect_value(test, control(&fixture, FULL_THROTTLE, KEEP, 0).drivetrain.clutch, 1)
 
-	fixture.drive.engine_speed = 400
+	fixture.drive.speeds[.Engine] = 400
 	closing := control(&fixture, FULL_THROTTLE, KEEP, 0).drivetrain.clutch
 	testing.expect(test, abs(closing - (1 - 4 * STEP)) < 1e-5, "closes at its rate")
 	for _ in 0 ..< int(0.25 / STEP) + 1 do closing = control(&fixture, FULL_THROTTLE, KEEP, 0).drivetrain.clutch
 	testing.expect_value(test, closing, 0)
 
-	fixture.drive.engine_speed = 150
+	fixture.drive.speeds[.Engine] = 150
 	testing.expect_value(test, control(&fixture, FULL_THROTTLE, KEEP, 0).drivetrain.clutch, 1)
 }
 
@@ -198,7 +198,7 @@ automatic_launches_from_neutral_on_revs :: proc(test: ^testing.T) {
 	fixture := control_test({.Automatic_Gears}, sim.Neutral{}, 3000 * RPM)
 	control(&fixture, FULL_THROTTLE, KEEP, 0)
 	testing.expect_value(test, fixture.state.wanted, sim.Gear(sim.Neutral{}))
-	fixture.drive.engine_speed = 5100 * RPM
+	fixture.drive.speeds[.Engine] = 5100 * RPM
 	control(&fixture, FULL_THROTTLE, KEEP, 0)
 	testing.expect_value(test, fixture.state.wanted, sim.Gear(FIRST))
 

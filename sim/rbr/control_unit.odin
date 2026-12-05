@@ -130,7 +130,7 @@ update_control_unit :: proc(
 	} else {
 		commands.drivetrain.clutch = pedals.clutch
 	}
-	commands.fire = cylinder_fire(engine, drive.engine_speed, state.shift_cut)
+	commands.fire = cylinder_fire(engine, drive.speeds[.Engine], state.shift_cut)
 
 	// The original also took the throttle as the starter key and swapped the pedals when driving backwards on
 	// automatic gears: both kept as conveniences.
@@ -240,7 +240,7 @@ refuses_downshift :: proc(
 	if .Gear_Guard in assists && forward.index > 0 {
 		lower, _ := gear_ratio(drivetrain, Forward_Gear{forward.index - 1})
 		current, _ := gear_ratio(drivetrain, drive.gear)
-		return lower / current * drive.engine_speed > engine.rev_limit
+		return lower / current * drive.speeds[.Engine] > engine.rev_limit
 	}
 	return false
 }
@@ -290,7 +290,7 @@ pick_automatic_gear :: proc(
 		return true
 	case Neutral:
 		state.reversing = pedals.brake > pedals.throttle
-		if !ready || drive.engine_speed <= LAUNCH_SPEED do return false
+		if !ready || drive.speeds[.Engine] <= LAUNCH_SPEED do return false
 		if pedals.throttle > LAUNCH_PEDAL && pedals.brake < LAUNCH_OTHER_PEDAL {
 			set_gear(state, Forward_Gear{0}, unit.up_hold)
 			return true
@@ -312,12 +312,12 @@ pick_automatic_gear :: proc(
 		if !ready do return false
 		points := unit.shift_points[gear.index]
 		// The original let an upshift through at exactly standing still.
-		if up, set := points.up.?; set && drive.engine_speed > up && speed >= UPSHIFT_SPEED {
+		if up, set := points.up.?; set && drive.speeds[.Engine] > up && speed >= UPSHIFT_SPEED {
 			set_gear(state, gear_above(drivetrain, drive.gear), unit.up_hold)
 			return true
 		}
 		// The original skipped the gear guard on its own downshifts.
-		if down, set := points.down.?; set && drive.engine_speed < down {
+		if down, set := points.down.?; set && drive.speeds[.Engine] < down {
 			if refuses_downshift(assists, engine, drivetrain, drive, speed) do return false
 			set_gear(state, gear_below(drive.gear), unit.down_hold)
 			return true
@@ -341,7 +341,7 @@ standing_still :: proc(state: ^Control_Unit_State, speed: f32, driving_pedal: f3
 // Open at idle so the engine never stalls, and in neutral while first or reverse is wanted; it opens at once and
 // closes at its rate.
 auto_clutch :: proc(unit: Control_Unit, drive: Drivetrain_State, state: ^Control_Unit_State, step: f32) -> f32 {
-	target := clamp((CLUTCH_CLOSED_SPEED - drive.engine_speed) / (CLUTCH_CLOSED_SPEED - CLUTCH_OPEN_SPEED), 0, 1)
+	target := clamp((CLUTCH_CLOSED_SPEED - drive.speeds[.Engine]) / (CLUTCH_CLOSED_SPEED - CLUTCH_OPEN_SPEED), 0, 1)
 	_, in_neutral := drive.gear.(Neutral)
 	_, to_reverse := state.wanted.(Reverse)
 	if in_neutral && (to_reverse || state.wanted == Forward_Gear{0}) do target = 1

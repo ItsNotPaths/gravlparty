@@ -52,7 +52,7 @@ rest_car :: proc(car: Car, damage_mode: Damage_Mode, position: [3]f32, orientati
 		for &temperature in tyre.tread_temperature do temperature = TYRE_START_TEMPERATURE
 		tyre.carcass_temperature, tyre.rim_temperature = TYRE_START_TEMPERATURE, TYRE_START_TEMPERATURE
 	}
-	state.drivetrain = {engine_speed = IDLE_SPEED, gear = Neutral{}}
+	state.drivetrain = {speeds = #partial {.Engine = IDLE_SPEED}, gear = Neutral{}}
 	state.drivetrain_health = {clutch = 1, brakes = true, starter = true, battery = 1, gears = 1, gearbox = true}
 	state.engine = rest_engine(car.engine, 0, 1)
 	state.engine_health = {
@@ -101,8 +101,8 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	pedals := Pedals{held.throttle, held.brake, held.handbrake, held.clutch}
 	commands := update_control_unit(car.control_unit, assists, car.engine, car.drivetrain, state.drivetrain, &state.control, pedals, held.gear, road_speed, step)
 	engine_controls := Engine_Controls{pedal = commands.throttle, ignition = true, fire = commands.fire}
-	engine_torque := turn_engine(car.engine, &state.engine, engine_controls, state.engine_health, state.drivetrain.engine_speed, abs(road_speed), step)
-	starter := starter_share(state.drivetrain.engine_speed, commands.drivetrain.starter, state.drivetrain_health)
+	engine_torque := turn_engine(car.engine, &state.engine, engine_controls, state.engine_health, state.drivetrain.speeds[.Engine], abs(road_speed), step)
+	starter := starter_share(state.drivetrain.speeds[.Engine], commands.drivetrain.starter, state.drivetrain_health)
 	drive.commands, drive.engine_torque, drive.starter = commands, engine_torque, starter
 	spin_up := step_drivetrain(car.drivetrain, car.engine.inertia, &state.drivetrain, commands.drivetrain, state.drivetrain_health, state.drags, engine_torque, step)
 	drain_battery(&state.drivetrain_health, starter, DAMAGE_SETTINGS[state.damage.mode].drivetrain_wear, step)
@@ -122,7 +122,7 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 		// points out of the car on either side, so the two sides turn opposite ways for the same roll
 		sense := math.sign(pose.axle.x)
 		input := Wheel_Input {
-			spin               = sense * state.drivetrain.spins[corner],
+			spin               = sense * state.drivetrain.speeds[WHEEL_PARTS[corner]],
 			drive_torque       = sense * spin_up[corner],
 			car_spin           = linalg.quaternion_mul_vector3(to_car, body.angular_velocity),
 			rack_rate          = state.steering.rack_rate,
