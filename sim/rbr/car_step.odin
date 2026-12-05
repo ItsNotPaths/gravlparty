@@ -32,9 +32,6 @@ IDLE_SPEED :: 900 * math.PI / 30 // rad/s, the engine at the start
 // m the wheel's ground search reaches out from the hub along the strut, as the original's sweeps did
 // (hole car-tunables :tags (physics vehicle) :sev tune :needs (car-dataset)) the original's search, read not ported: it swept from both tyre edges and the centre, and blended them
 GROUND_SEARCH_REACH :: 1.0
-// m the hub never sits nearer the soil than: the rim stops the tyre. The original's undamaged value; an out of round
-// wheel lowers it
-RIM_FLOOR :: 0.2
 
 // The soil the tyres throw up dirties the car, by step as the original added it, to a most. The original kept one
 // amount for every car in the world, replays and ghosts adding to it; ours is each car's own.
@@ -167,7 +164,7 @@ wheel_contact :: proc(level: Level, link: World_Link, tyre: Tyre, body: Body_Sta
 	return Wheel_Contact {
 		normal = linalg.quaternion_mul_vector3(to_car, hit.normal),
 		velocity = linalg.quaternion_mul_vector3(to_car, point_velocity(body, point) - ground_velocity),
-		hub_height = max(hit.fraction * GROUND_SEARCH_REACH - soil, RIM_FLOOR), // along the search, as the original
+		hub_height = max(hit.fraction * GROUND_SEARCH_REACH - soil, tyre.rim_floor), // along the search, as the original
 		ground = blend_ground(tyre, wear, surface_a, surface_b, hit.blend),
 	}
 }

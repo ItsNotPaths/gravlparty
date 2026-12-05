@@ -51,6 +51,7 @@ Tyre :: struct {
 	pressure_ratio:        f32, // share of the air pressure the patch carries
 	full_deflection:       f32, // m of sideways patch deflection that counts as full, for the plough
 	hub_offset:            f32, // m the hub sits out along the axle from the strut's hub point
+	rim_floor:             f32, // m the hub never sits nearer the soil than: the rim stops the tyre
 	// m, the same 0.315 for every tyre in the original, apart from the patch's own radius; the importer fills it
 	rolling_radius:        f32,
 	tread_rubber:          Thermal_Mass, // one of the eight tread zones

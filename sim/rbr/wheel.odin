@@ -221,7 +221,7 @@ update_wheel :: proc(wheel: Wheel, tyre: Tyre, state: ^Wheel_State, pose: Wheel_
 	// the wheel moves along the strut under the tyre, the springs and the bar, damped implicitly
 	suspension := suspension_force(wheel.spring_damper, state.damper_wear, state.travel, state.travel_speed)
 	wear_damper(&state.damper_wear, suspension.bump_load, input.damage_sensitivity)
-	// (hole corner-load-damage :tags (physics chassis) :sev missing-system :needs (wheel damage)) nothing bends a corner by its own loads: in the original a hard strut load pushed the top mount up (squared past a limit), a torque on the hub bent it, a side load on the rim past 28 kN shortened the steering rod (fully at 60 kN), each scaled by the setting's corner sensitivity; which loads these are is partly guessed, and the out of round tables that lower the rim floor have no writer found
+	// (hole corner-load-damage :tags (physics chassis) :sev missing-system :needs (wheel damage)) nothing bends a corner by its own loads: in the original a hard strut load pushed the top mount up (squared past a limit), a torque on the hub bent it, a side load on the rim past 28 kN shortened the steering rod (fully at 60 kN), each scaled by the setting's corner sensitivity; which loads these are is partly guessed
 	inverse_mass := wheel.suspension.inverse_mass
 	push := input.anti_roll + suspension.force + linalg.dot(tyre_force, pose.strut_axis)
 	speed := (push * inverse_mass * step + state.travel_speed) / (suspension.damping * inverse_mass * step + 1)
