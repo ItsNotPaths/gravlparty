@@ -54,6 +54,7 @@ Corner_Damage :: struct {
 // m the steering rod loses at full damage
 // (hole car-tunables :tags (physics vehicle) :sev tune :needs (car-dataset)) move to the car's data
 ROD_BEND :: 0.015
+STEERING_ROD_SQUARE :: 0.001 // m, below which a rod lever or slide counts as none
 
 // how far a fully bent hub's axle tips, as a share of its length
 // (hole car-tunables :tags (physics vehicle) :sev tune :needs (car-dataset)) move to the car's data
@@ -66,6 +67,10 @@ Wheel_Pose :: struct {
 	hub:        [3]f32,
 	axle:       [3]f32, // unit, the spin axis
 	strut_axis: [3]f32, // unit, down the strut: the way the travel grows
+	// unit, from the joint up to the top mount: what the carrier turns about as it steers
+	steering_axis:  [3]f32,
+	// rad the carrier turns about it per m of rack travel, through the rod; 0 for a wheel no rack turns
+	steering_ratio: f32,
 }
 
 wheel_pose :: proc(suspension: Suspension, damage: Corner_Damage, platform_height, hub_offset, travel, rack, wheel_angle: f32) -> (pose: Wheel_Pose) {
@@ -101,6 +106,16 @@ wheel_pose :: proc(suspension: Suspension, damage: Corner_Damage, platform_heigh
 	cosine, sine = triangle_angle(rack_reach, rod_reach, rod * rod - rack_height * rack_height, suspension.rod_side)
 	toward_rod := cosine * to_rack + sine * linalg.cross(up, to_rack)
 	pose.carrier = basis(up, toward_rod) * linalg.transpose(basis(along, rod_out / rod_reach))
+	pose.steering_axis = up
+	// the rod is rigid, so its end on the carrier and the rack's move the same along it; the original left out a
+	// rod too square to either. It gave the rear wheels a ratio too, turned by the front rack's speed: fixed, no
+	// rack turns them
+	if suspension.steered {
+		lever := pose.carrier * suspension.rod_mount
+		rod_way := linalg.normalize(rack_end - (pose.joint + lever))
+		turning, sliding := linalg.dot(linalg.cross(lever, rod_way), up), linalg.dot(suspension.rack_axis, rod_way)
+		if abs(turning) > STEERING_ROD_SQUARE && abs(sliding) > STEERING_ROD_SQUARE do pose.steering_ratio = sliding / turning
+	}
 
 	// camber, and a bent hub's axle sweeping a cone as the wheel turns
 	camber := suspension.axle_inclination + damage.bend * suspension.bent_camber
@@ -176,6 +191,7 @@ Wheel_Input :: struct {
 	spin:               f32, // rad/s, from the drivetrain
 	drive_torque:       f32, // N m spinning the wheel up this step, from the drivetrain
 	car_spin:           [3]f32, // rad/s, the car's angular velocity, car frame
+	rack_rate:          f32, // m/s, the steering rack's
 	anti_roll:          f32, // N along the strut, from anti_roll_forces
 	damage_sensitivity: f32, // the damage setting's scale on damper wear
 }
@@ -255,7 +271,7 @@ update_wheel :: proc(wheel: Wheel, tyre: Tyre, state: ^Wheel_State, pose: Wheel_
 
 	// the car takes the tyre's force at the hub, less what moved the wheel along the strut
 	output.force = tyre_force - acceleration / inverse_mass * pose.strut_axis
-	turning := input.spin * pose.axle + input.car_spin
+	turning := input.spin * pose.axle + input.car_spin + pose.steering_ratio * input.rack_rate * pose.steering_axis
 	momentum := WHEEL_SPIN_INERTIA * input.spin * pose.axle
 	output.moment = linalg.cross(pose.hub, output.force) + tyre_torque
 	output.moment -= DRIVE_REACTION_SHARE * input.drive_torque * pose.axle + linalg.cross(turning, momentum)

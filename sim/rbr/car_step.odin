@@ -125,6 +125,7 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 			spin               = sense * state.drivetrain.spins[corner],
 			drive_torque       = sense * spin_up[corner],
 			car_spin           = linalg.quaternion_mul_vector3(to_car, body.angular_velocity),
+			rack_rate          = state.steering.rack_rate,
 			anti_roll          = bars[corner],
 			damage_sensitivity = DAMAGE_SETTINGS[state.damage.mode].damper_sensitivity,
 		}

@@ -99,6 +99,25 @@ links_hold_through_travel_and_steering :: proc(test: ^testing.T) {
 	testing.expect_value(test, sim.wheel_pose(fixed, {}, 0.01, 0, REST_TRAVEL, 0.02, 0), sim.wheel_pose(fixed, {}, 0.01, 0, REST_TRAVEL, 0, 0))
 }
 
+// the steering ratio is how fast the carrier really turns about the steering axis as the rack moves; a wheel no
+// rack turns has none
+@(test)
+steering_ratio_matches_the_carriers_turn :: proc(test: ^testing.T) {
+	for rack in ([?]f32{-0.03, 0, 0.03}) {
+		RACK_STEP :: 1e-4
+		before, after := pose_at(REST_TRAVEL, rack - RACK_STEP), pose_at(REST_TRAVEL, rack + RACK_STEP)
+		turn := after.carrier * linalg.transpose(before.carrier)
+		// the turn's angle about the axis, from its skew part
+		skew := [3]f32{turn[2, 1] - turn[1, 2], turn[0, 2] - turn[2, 0], turn[1, 0] - turn[0, 1]} / 2
+		measured := linalg.dot(skew, pose_at(REST_TRAVEL, rack).steering_axis) / (2 * RACK_STEP)
+		ratio := pose_at(REST_TRAVEL, rack).steering_ratio
+		testing.expectf(test, abs(ratio) > 1 && abs(measured - ratio) < 0.01 * abs(ratio), "at rack %v: ratio %v, the carrier turned %v", rack, ratio, measured)
+	}
+	fixed := FRONT_LEFT
+	fixed.steered = false
+	testing.expect_value(test, sim.wheel_pose(fixed, {}, 0.01, 0, REST_TRAVEL, 0, 0).steering_ratio, 0)
+}
+
 // a bent hub's axle sweeps a cone as the wheel turns; a straight one does not move with the turn
 @(test)
 bent_hub_wobbles :: proc(test: ^testing.T) {
