@@ -208,6 +208,11 @@ add_link :: proc(links: ^Links, row: [Part]f32, hold: Hold) {
 	links.count += 1
 }
 
+// standing in neutral, the clutch in and the gearbox's input shaft turning with the engine
+rest_drivetrain :: proc(engine_speed: f32) -> Drivetrain_State {
+	return {speeds = #partial {.Engine = engine_speed, .Input = engine_speed}, gear = Neutral{}}
+}
+
 gear_ratio :: proc(drivetrain: Drivetrain, gear: Gear) -> (ratio: f32, engaged: bool) {
 	switch selected in gear {
 	case Neutral:
