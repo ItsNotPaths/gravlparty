@@ -57,6 +57,7 @@ Damage_Effect :: enum u8 {
 	Clutch, // slips at CLUTCH_DAMAGED of its grip
 	Gears, // hold less torque before they jump out, wears
 	Gearbox, // breaks: no more shifting
+	Half_Shaft, // the corner's wheel rolls free of the drivetrain
 	Corner_Side, // the corner's top mount pushed sideways, grows
 	Latch, // a hinged part comes unlatched and swings
 	Hard_Latch, // the same, only to mechanical damage (the bonnet's)
@@ -240,6 +241,10 @@ apply_damage :: proc(entry: Damage_Entry, setting: Damage_Setting, state: ^Damag
 		if setting.mechanical do drivetrain.gears = clamp(drivetrain.gears - grown, setting.gears_least, 1)
 	case .Gearbox:
 		if setting.mechanical do drivetrain.gearbox = false
+	case .Half_Shaft:
+		corner, named := entry.target.(Corner)
+		if !named do return
+		drivetrain.broken_half_shafts += {corner}
 	case .Corner_Side:
 		corner, named := entry.target.(Corner)
 		if !named do return

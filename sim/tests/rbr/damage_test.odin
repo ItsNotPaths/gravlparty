@@ -211,3 +211,16 @@ hits_crack_windows_and_break_lamps :: proc(test: ^testing.T) {
 	glancing := hit_at_setting(table, .Full, &car, 21, 0, 40)
 	testing.expect_value(test, glancing.broken_lamps, bit_set[sim.Lamp]{})
 }
+
+// a hit on a wheel's zone breaks that wheel's half shaft, under light damage too
+@(test)
+half_shaft_breaks_on_its_corner :: proc(test: ^testing.T) {
+	table := damage_table()
+	defer free(table)
+	table[9] = {entries = {0 = {effect = .Half_Shaft, target = sim.Corner.Rear_Left, threshold = 2000}}, entry_count = 1}
+	car := sound_car()
+	hit_at_setting(table, .Full, &car, 9, 0, 1500)
+	testing.expect_value(test, car.drivetrain.broken_half_shafts, bit_set[sim.Corner]{})
+	hit_at_setting(table, .Light, &car, 9, 0, 50000)
+	testing.expect_value(test, car.drivetrain.broken_half_shafts, bit_set[sim.Corner]{.Rear_Left})
+}
