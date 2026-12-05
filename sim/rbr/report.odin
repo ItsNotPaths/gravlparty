@@ -27,6 +27,7 @@ Drive_Report :: struct {
 	air_force:     [3]f32, // N, world
 	air_torque:    [3]f32, // N m, world
 	soft_push:     [3]f32, // N, world
+	soft_torque:   [3]f32, // N m, world
 	hits:          Hit_List,
 }
 

@@ -139,9 +139,9 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	}
 
 	drive.air_force, drive.air_torque = air_drag(car.drag_area, body^)
-	drive.soft_push = soft_push(car, level, state, events)
+	drive.soft_push, drive.soft_torque = soft_push(level, state, events)
 	force += drive.air_force + drive.soft_push
-	torque += drive.air_torque + gyroscopic_torque(car.body, body^)
+	torque += drive.air_torque + drive.soft_torque + gyroscopic_torque(car.body, body^)
 	linear, angular := accelerations(car.body, body^, force, torque)
 	accelerate(body, linear, angular, step)
 	hold_still(body)
