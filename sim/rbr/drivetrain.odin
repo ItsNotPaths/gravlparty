@@ -71,6 +71,8 @@ Drivetrain :: struct {
 	// which threw that spin away; kept as RBR's
 	input_inertia:  f32,
 	output_inertia: f32, // kg m2, the gearbox output shaft
+	carrier_inertia:   f32, // kg m2, each differential's carrier; RBR's data has none
+	side_gear_inertia: f32, // kg m2, each differential side gear; RBR's data has none
 	// kg m2 each; the original never read the car's WheelInertia (2.0) and spun every wheel at 1.0
 	wheel_inertia:  f32,
 	clutch:         f32, // N m the clutch holds with the pedal up
@@ -180,9 +182,6 @@ Wheel_Drag :: struct {
 
 // The original took 1.05 of the engine's torque, with no reason given, averaged over the last two steps.
 ENGINE_TORQUE_GAIN :: 1.05
-// tune: RBR's data has no differential carriers or side gears; kg m2 each, small against a wheel's
-CARRIER_INERTIA :: 0.05
-SIDE_GEAR_INERTIA :: 0.01
 // tune: N m at the input shaft a synchro drags it to the gear's speed with; RBR had no synchros, its clutch took the
 // speed jump
 SYNCHRO_TORQUE :: 400
@@ -397,8 +396,8 @@ part_inertia :: proc(drivetrain: Drivetrain, engine_inertia: f32) -> (inertia: [
 	inertia[.Engine] = engine_inertia
 	inertia[.Input] = drivetrain.input_inertia
 	inertia[.Output] = drivetrain.output_inertia
-	for part in CARRIER_PARTS do inertia[part] = CARRIER_INERTIA
-	for part in SIDE_PARTS do inertia[part] = SIDE_GEAR_INERTIA
+	for part in CARRIER_PARTS do inertia[part] = drivetrain.carrier_inertia
+	for part in SIDE_PARTS do inertia[part] = drivetrain.side_gear_inertia
 	for part in WHEEL_PARTS do inertia[part] = drivetrain.wheel_inertia
 	return inertia
 }

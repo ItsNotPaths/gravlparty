@@ -23,6 +23,8 @@ xsara_drivetrain :: proc() -> sim.Drivetrain {
 		final_ratio = (35.0 / 9) / (22.0 / 28),
 		input_inertia = 0.1,
 		output_inertia = 0.01,
+		carrier_inertia = 0.05,
+		side_gear_inertia = 0.01,
 		wheel_inertia = 1,
 		clutch = 900,
 		gear_torque_least = -8000,
@@ -67,8 +69,8 @@ rolling_drivetrain :: proc(drivetrain: sim.Drivetrain, spin: f32, gear: sim.Gear
 // kg m2 the driven wheels carry, at their spin, with every part turning with them in first
 carried_in_first :: proc(drivetrain: sim.Drivetrain, axles: int, engine_inertia: f32) -> f32 {
 	gearing := drivetrain.forward[0] * drivetrain.final_ratio
-	wheel_side := f32(2 * axles) * (drivetrain.wheel_inertia + sim.SIDE_GEAR_INERTIA)
-	carriers := f32(axles == 2 ? 3 : 1) * sim.CARRIER_INERTIA
+	wheel_side := f32(2 * axles) * (drivetrain.wheel_inertia + drivetrain.side_gear_inertia)
+	carriers := f32(axles == 2 ? 3 : 1) * drivetrain.carrier_inertia
 	return wheel_side + carriers + sim.square(drivetrain.final_ratio) * drivetrain.output_inertia + sim.square(gearing) * (drivetrain.input_inertia + engine_inertia)
 }
 
@@ -142,7 +144,7 @@ plate_slips_at_its_torque :: proc(test: ^testing.T) {
 	sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, controls, SOUND_DRIVETRAIN, wheels, 0, STEP)
 	// the axle's slip feels the tyres' 2000 N m less the plates' 320 on each side, over half a wheel and side gear each
 	slip := state.speeds[sim.WHEEL_PARTS[.Front_Left]] - state.speeds[sim.WHEEL_PARTS[.Front_Right]]
-	expected := (1000 - 320) / ((drivetrain.wheel_inertia + sim.SIDE_GEAR_INERTIA) / 2) * STEP
+	expected := (1000 - 320) / ((drivetrain.wheel_inertia + drivetrain.side_gear_inertia) / 2) * STEP
 	testing.expectf(test, abs(slip - expected) < 1e-3, "slip %v against %v", slip, expected)
 
 	held := rolling_drivetrain(drivetrain, 10, sim.Neutral{})
