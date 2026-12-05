@@ -82,7 +82,7 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	}
 	if _, frozen := state.recovery.phase.(Respawning); frozen {
 		step_world(link, state.body, step)
-		read_car(tyre, state^, car_report)
+		read_car(car.drivetrain, tyre, state^, car_report)
 		return
 	}
 	// after any placement, so the move back to the road crosses nothing
@@ -148,7 +148,7 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	solve_in_world(link, car, state, step, &drive.hits)
 	move(body, step)
 	state.ground_distance += f64(linalg.length(body.velocity) * step)
-	state.wheel_distance += f64(abs(wheel_road_speed(tyre, state.drivetrain)) * step)
+	state.wheel_distance += f64(abs(wheel_road_speed(tyre, car.drivetrain, state.drivetrain)) * step)
 	measure_accelerations(body, step)
 	for &hinge, part in state.hinges do step_hinge(car.hinges[part], &hinge, body^, step)
 	for &mount, part in state.mounts do step_mount(car.mounts[part], &mount, body^, step)
@@ -157,7 +157,7 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	if len(level.route_spline) >= 2 do state.progress = nearest_progress(level.route_spline, body.position, state.progress)
 	if quad, crossed := crossed_barrier(level.brake_walls, before, body.position).?; crossed do report(events, Barrier_Crossed{quad})
 	if quad, entered := entered_penetration(level.brake_walls, before, body.position).?; entered do report(events, Penetration_Entered{quad})
-	read_car(tyre, state^, car_report)
+	read_car(car.drivetrain, tyre, state^, car_report)
 }
 
 @(private = "file")

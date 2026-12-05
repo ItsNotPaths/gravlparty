@@ -114,8 +114,8 @@ handbrake_opens_only_the_centre :: proc(test: ^testing.T) {
 locks_follow_the_strongest_map :: proc(test: ^testing.T) {
 	// the rear opens with speed when the pedals are off, whichever way the car goes
 	unit := gravel_control_unit()
-	fast := rolling_drivetrain(50 / sim.LOCK_MAP_RADIUS, FIRST)
-	backwards := rolling_drivetrain(-50 / sim.LOCK_MAP_RADIUS, sim.Reverse{})
+	fast := f32(50 / sim.LOCK_MAP_RADIUS)
+	backwards := -fast
 	forward_lock := sim.differential_locks(unit, fast, IDLE_PEDALS)[.Rear]
 	testing.expect(test, abs(forward_lock - 0.3) < 1e-3, "rear lock at 50 m/s")
 	testing.expect_value(test, sim.differential_locks(unit, backwards, IDLE_PEDALS)[.Rear], forward_lock)
@@ -127,7 +127,7 @@ locks_follow_the_strongest_map :: proc(test: ^testing.T) {
 		throttle = 0.3,
 		brake    = 0.3,
 	}
-	stopped := rolling_drivetrain(0, FIRST)
+	stopped := f32(0)
 	testing.expect(test, abs(sim.differential_locks(unit, stopped, both)[.Centre] - 0.25) < 1e-5, "left foot centre lock")
 	only_brake := sim.Pedals {
 		brake = 0.3,

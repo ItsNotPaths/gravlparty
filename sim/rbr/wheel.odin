@@ -149,6 +149,11 @@ Corner :: enum {
 	Rear_Right,
 }
 
+Axle :: enum {
+	Front,
+	Rear,
+}
+
 Wheel_State :: struct {
 	travel:       f32, // m, the spring's extension
 	travel_speed: f32, // m/s, positive extending

@@ -15,6 +15,7 @@ xsara_drivetrain :: proc() -> sim.Drivetrain {
 	rear.foot_pressure = 5.4e6
 	rear.handbrake_pressure = 15e6
 	return {
+		driven = {.Front = true, .Rear = true},
 		reverse = -2.286,
 		forward = {2.923, 2.125, 1.667, 1.333, 1.087, 0.893},
 		forward_gears = 6,
@@ -68,6 +69,43 @@ locked_drivetrain_turns_as_one :: proc(test: ^testing.T) {
 	carried := 4 * drivetrain.wheel_inertia + sim.square(drivetrain.final_ratio) * drivetrain.output_inertia + sim.square(gearing) * (drivetrain.input_inertia + ENGINE_INERTIA)
 	expected := 10 + (gearing * sim.ENGINE_TORQUE_GAIN * 300 - 100) / carried * STEP
 	testing.expectf(test, abs(state.spins[.Rear_Right] - expected) < 1e-3, "spin %v against %v", state.spins[.Rear_Right], expected)
+}
+
+// The driven axle turns with the gearbox; the other's wheels keep their own spins, each under its own torque.
+@(test)
+one_driven_axle_leaves_the_other_free :: proc(test: ^testing.T) {
+	cases := [?]struct {
+		driven:      sim.Axle,
+		driven_pair: [2]sim.Corner,
+		free_pair:   [2]sim.Corner,
+	} {
+		{.Front, {.Front_Left, .Front_Right}, {.Rear_Left, .Rear_Right}},
+		{.Rear, {.Rear_Left, .Rear_Right}, {.Front_Left, .Front_Right}},
+	}
+	for item in cases {
+		drivetrain := xsara_drivetrain()
+		drivetrain.driven = {}
+		drivetrain.driven[item.driven] = true
+		for &differential in drivetrain.differentials do differential = sim.Locked_Differential{}
+		gearing := drivetrain.forward[0] * drivetrain.final_ratio
+		state := rolling_drivetrain(10, FIRST)
+		state.engine_speed = gearing * 10
+		state.last_engine_torque = sim.ENGINE_TORQUE_GAIN * 300
+		wheels: [sim.Corner]sim.Wheel_Drag
+		wheels[item.free_pair[0]].spin_torque = -100
+		wheels[item.driven_pair[0]].spin_torque = -50
+		sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = FIRST}, SOUND_DRIVETRAIN, wheels, 300, STEP)
+
+		free_left, free_right := state.spins[item.free_pair[0]], state.spins[item.free_pair[1]]
+		testing.expectf(test, abs(free_left - (10 - 100 / drivetrain.wheel_inertia * STEP)) < 1e-4, "%v: free wheel %v", item.driven, free_left)
+		testing.expectf(test, abs(free_right - 10) < 1e-4, "%v: untouched free wheel %v", item.driven, free_right)
+		driven := state.spins[item.driven_pair[0]]
+		testing.expectf(test, abs(driven - state.spins[item.driven_pair[1]]) < 1e-3, "%v: driven wheels apart: %v", item.driven, state.spins)
+		carried := 2 * drivetrain.wheel_inertia + sim.square(drivetrain.final_ratio) * drivetrain.output_inertia + sim.square(gearing) * (drivetrain.input_inertia + ENGINE_INERTIA)
+		expected := 10 + (gearing * sim.ENGINE_TORQUE_GAIN * 300 - 50) / carried * STEP
+		testing.expectf(test, abs(driven - expected) < 1e-3, "%v: driven spin %v against %v", item.driven, driven, expected)
+		testing.expectf(test, abs(sim.gearbox_speed(drivetrain, state) - driven) < 1e-3, "%v: gearbox %v against %v", item.driven, sim.gearbox_speed(drivetrain, state), driven)
+	}
 }
 
 @(test)

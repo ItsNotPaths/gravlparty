@@ -142,7 +142,7 @@ update_control_unit :: proc(
 	commands.drivetrain.gear = state.wanted
 	_, in_neutral := drive.gear.(Neutral)
 	commands.drivetrain.starter = in_neutral && throttle > STARTER_KEY
-	commands.drivetrain.locks = differential_locks(unit, drive, pedals)
+	commands.drivetrain.locks = differential_locks(unit, gearbox_speed(drivetrain, drive), pedals)
 
 	state.shift_cut = max(state.shift_cut - step, 0)
 	return commands
@@ -372,15 +372,13 @@ cylinder_fire :: proc(engine: Engine, engine_speed: f32, shift_cut: f32) -> (fir
 
 differential_locks :: proc(
 	unit: Control_Unit,
-	drive: Drivetrain_State,
+	gearbox_speed: f32, // rad/s, as a wheel's spin
 	pedals: Pedals,
 ) -> (
 	locks: [Differential_Position]f32,
 ) {
-	mean_spin: f32
-	for spin in drive.spins do mean_spin += spin / len(Corner)
 	// The original read the signed speed, so going backwards read the map's first row.
-	speed := abs(mean_spin) * LOCK_MAP_RADIUS
+	speed := abs(gearbox_speed) * LOCK_MAP_RADIUS
 	for position in Differential_Position {
 		locks[position] = map_lock(unit.locks[position], pedals, speed)
 	}

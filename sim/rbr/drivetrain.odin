@@ -2,10 +2,11 @@ package sim
 
 import "core:math"
 
-// (hole drivetrain :tags (physics powertrain) :sev unchecked :needs (engine)) ported: gears and shifting, clutch, differentials, brakes, starter, one coupled solve; the shift timer, brakes, starter and its battery drain and the four wheel solve (clutch out) checked against the original; gears jump out past their torque; gear wear has no lock event to measure in the one solve, the wheels' drive coming off needs its own coordinate in it, and what a broken gearbox stops is not read (the operable test); ledger: ledger/drivetrain.txt
+// (hole drivetrain :tags (physics powertrain) :sev unchecked :needs (engine)) ported: gears and shifting, clutch, differentials, brakes, starter, one coupled solve; the shift timer, brakes, starter and its battery drain and the four wheel solve (clutch out) checked against the original, the one axle solve not; gears jump out past their torque; gear wear has no lock event to measure in the one solve, the wheels' drive coming off needs its own coordinate in it, and what a broken gearbox stops is not read (the operable test); ledger: ledger/drivetrain.txt
 
 // The engine turns the gearbox through the clutch; the gearbox drives the centre differential, which splits to the
-// front and rear differentials, each splitting to its two wheels. The clutch, the differentials' plates and the
+// front and rear differentials, each splitting to its two wheels. With one axle driven the gearbox drives that
+// axle's differential alone and the other axle's wheels roll free. The clutch, the differentials' plates and the
 // brakes are friction couplings: each holds its two sides together up to its torque and slips at that torque
 // beyond. They are solved together each step.
 //
@@ -44,12 +45,6 @@ Differential_Position :: enum {
 	Rear,
 }
 
-// (hole front-wheel-drive :tags (physics powertrain) :sev missing-system :needs (drivetrain)) the solve drives the mean of all four wheels; a front-driven car (the MG ZR) needs the gearbox on the front axle's mean and its centre and rear differentials left out, so the rear wheels roll free, but the shafts' inertia then sits off the solve's diagonal; give the gearbox output its own coordinate, held to the driven axle by a rigid coupling
-Drive_Layout :: enum {
-	All_Wheels,
-	Front_Wheels,
-}
-
 Brake :: struct {
 	foot_pressure:      f32, // Pa at full pedal
 	handbrake_pressure: f32, // Pa at full lever
@@ -61,7 +56,7 @@ Brake :: struct {
 }
 
 Drivetrain :: struct {
-	layout:         Drive_Layout,
+	driven:         [Axle]bool, // the axles the gearbox turns; both through the centre differential
 	reverse:        f32, // gearbox ratio, negative
 	forward:        [MAX_FORWARD_GEARS]f32,
 	forward_gears:  int,
@@ -128,21 +123,48 @@ STARTER_CUT_SPEED :: 400.0 // rad/s
 BATTERY_DRAIN :: 0.02 // per second at full share
 SOLVE_PASSES :: 24
 
-// Speed of each wheel from the solve's coordinates: the engine, the mean wheel spin the gearbox turns, the centre
-// slip (front minus rear) and each axle's slip (left minus right). The four directions are orthogonal, so the
-// wheels' inertia stays diagonal in them.
-COORDINATES :: 5
+// The solve's coordinates. Each axle turns at its mean and slips left minus right. With both axles driven the
+// gearbox turns the mean of all four and Split is the centre slip, front minus rear; with one, the gearbox turns
+// that axle's mean and Split is the other axle's own mean. Either way the directions are orthogonal, so the wheels'
+// inertia stays diagonal in them.
+Coordinate :: enum {
+	Engine,
+	Gearbox,
+	Split,
+	Front_Slip,
+	Rear_Slip,
+}
+
 @(rodata)
-WHEEL_ROWS := [Corner][COORDINATES]f32 {
-	.Front_Left  = {0, 1, 0.5, 0.5, 0},
-	.Front_Right = {0, 1, 0.5, -0.5, 0},
-	.Rear_Left   = {0, 1, -0.5, 0, 0.5},
-	.Rear_Right  = {0, 1, -0.5, 0, -0.5},
+WHEEL_AXLES := [Corner]Axle {
+	.Front_Left  = .Front,
+	.Front_Right = .Front,
+	.Rear_Left   = .Rear,
+	.Rear_Right  = .Rear,
+}
+// a wheel's share of its axle's slip
+@(rodata)
+WHEEL_SIDES := [Corner]f32 {
+	.Front_Left  = 0.5,
+	.Front_Right = -0.5,
+	.Rear_Left   = 0.5,
+	.Rear_Right  = -0.5,
+}
+@(rodata)
+AXLE_SLIPS := [Axle]Coordinate {
+	.Front = .Front_Slip,
+	.Rear  = .Rear_Slip,
+}
+@(rodata)
+DIFFERENTIAL_SLIPS := [Differential_Position]Coordinate {
+	.Centre = .Split,
+	.Front  = .Front_Slip,
+	.Rear   = .Rear_Slip,
 }
 
 // a velocity row the solve holds at zero, with at most this much torque
 Coupling :: struct {
-	row:     [COORDINATES]f32,
+	row:     [Coordinate]f32,
 	limit:   f32, // N m
 	applied: f32, // N s so far this step
 }
@@ -193,45 +215,47 @@ step_drivetrain :: proc(
 	shift_gears(drivetrain, state, controls.gear, step)
 	gearing, engaged := gear_ratio(drivetrain, state.gear)
 	gearing *= drivetrain.final_ratio
+	rows := wheel_rows(drivetrain.driven)
 
-	inertia: [COORDINATES]f32
-	inertia[0] = engine_inertia
-	inertia[1] = 4 * drivetrain.wheel_inertia + square(drivetrain.final_ratio) * drivetrain.output_inertia
-	if engaged do inertia[1] += square(gearing) * drivetrain.input_inertia
-	else do inertia[0] += drivetrain.input_inertia
-	inertia[2] = drivetrain.wheel_inertia
-	inertia[3] = drivetrain.wheel_inertia / 2
-	inertia[4] = drivetrain.wheel_inertia / 2
+	inertia: [Coordinate]f32
+	for row in rows {
+		for value, coordinate in row do inertia[coordinate] += value * value * drivetrain.wheel_inertia
+	}
+	inertia[.Engine] = engine_inertia
+	inertia[.Gearbox] += square(drivetrain.final_ratio) * drivetrain.output_inertia
+	if engaged do inertia[.Gearbox] += square(gearing) * drivetrain.input_inertia
+	else do inertia[.Engine] += drivetrain.input_inertia
 
 	torque := ENGINE_TORQUE_GAIN * engine_torque
-	forces: [COORDINATES]f32
-	forces[0] = (torque + state.last_engine_torque) / 2 + drivetrain.starter * starter_share(state.engine_speed, controls.starter, health)
+	forces: [Coordinate]f32
+	forces[.Engine] = (torque + state.last_engine_torque) / 2 + drivetrain.starter * starter_share(state.engine_speed, controls.starter, health)
 	state.last_engine_torque = torque
 	for wheel, corner in wheels {
-		for coordinate in 1 ..< COORDINATES do forces[coordinate] += WHEEL_ROWS[corner][coordinate] * wheel.spin_torque
+		for value, coordinate in rows[corner] do forces[coordinate] += value * wheel.spin_torque
 	}
 
-	speeds := coordinates_of(state.engine_speed, state.spins)
+	speeds := coordinates_of(rows, state.engine_speed, state.spins)
 	couplings: [1 + len(Differential_Position) + len(Corner)]Coupling
 	count := 0
 	if engaged {
-		couplings[count] = {row = {1, -gearing, 0, 0, 0}, limit = (1 - controls.clutch) * health.clutch * drivetrain.clutch}
+		couplings[count] = {row = #partial [Coordinate]f32{.Engine = 1, .Gearbox = -gearing}, limit = (1 - controls.clutch) * health.clutch * drivetrain.clutch}
 		count += 1
 	}
 	for differential, position in drivetrain.differentials {
-		limit, coupled := differential_limit(differential, position, controls.locks[position], speeds)
+		if !has_differential(drivetrain.driven, position) do continue
+		limit, coupled := differential_limit(differential, controls.locks[position], differential_input(rows, position, speeds))
 		if !coupled do continue
 		couplings[count] = {limit = limit}
-		couplings[count].row[2 + int(position)] = 1
+		couplings[count].row[DIFFERENTIAL_SLIPS[position]] = 1
 		count += 1
 	}
 	for brake, corner in drivetrain.brakes {
-		couplings[count] = {row = WHEEL_ROWS[corner], limit = wheels[corner].hold_torque}
+		couplings[count] = {row = rows[corner], limit = wheels[corner].hold_torque}
 		if health.brakes do couplings[count].limit += brake_torque(brake, controls.brake, controls.handbrake)
 		count += 1
 	}
 
-	for coordinate in 0 ..< COORDINATES do speeds[coordinate] += forces[coordinate] / inertia[coordinate] * step
+	for &speed, coordinate in speeds do speed += forces[coordinate] / inertia[coordinate] * step
 	solve_couplings(couplings[:count], inertia, &speeds, step)
 	if engaged {
 		through := -couplings[0].applied / step
@@ -239,16 +263,50 @@ step_drivetrain :: proc(
 	}
 
 	old_spins := state.spins
-	state.engine_speed = speeds[0]
+	state.engine_speed = speeds[.Engine]
 	for corner in Corner {
-		state.spins[corner] = row_speed(WHEEL_ROWS[corner], speeds)
+		state.spins[corner] = row_speed(rows[corner], speeds)
 		spin_up[corner] = drivetrain.wheel_inertia * (state.spins[corner] - old_spins[corner]) / step
 	}
 	return spin_up
 }
 
+// each wheel's spin in the coordinates
+wheel_rows :: proc(driven: [Axle]bool) -> (rows: [Corner][Coordinate]f32) {
+	both := driven[.Front] && driven[.Rear]
+	for &row, corner in rows {
+		axle := WHEEL_AXLES[corner]
+		row[AXLE_SLIPS[axle]] = WHEEL_SIDES[corner]
+		if !driven[axle] {
+			row[.Split] = 1
+			continue
+		}
+		row[.Gearbox] = 1
+		if both do row[.Split] = axle == .Front ? 0.5 : -0.5
+	}
+	return rows
+}
+
+// one differential on each driven axle, and the centre one between two
+has_differential :: proc(driven: [Axle]bool, position: Differential_Position) -> bool {
+	switch position {
+	case .Centre:
+		return driven[.Front] && driven[.Rear]
+	case .Front:
+		return driven[.Front]
+	case .Rear:
+		return driven[.Rear]
+	}
+	return false
+}
+
+// rad/s the gearbox's output turns at, as a wheel's spin: the mean of the driven wheels
+gearbox_speed :: proc(drivetrain: Drivetrain, state: Drivetrain_State) -> f32 {
+	return coordinates_of(wheel_rows(drivetrain.driven), state.engine_speed, state.spins)[.Gearbox]
+}
+
 // Passes over every coupling in turn, each time taking out its slip within its torque limit.
-solve_couplings :: proc(couplings: []Coupling, inertia: [COORDINATES]f32, speeds: ^[COORDINATES]f32, step: f32) {
+solve_couplings :: proc(couplings: []Coupling, inertia: [Coordinate]f32, speeds: ^[Coordinate]f32, step: f32) {
 	for _ in 0 ..< SOLVE_PASSES {
 		for &coupling in couplings {
 			resistance: f32
@@ -263,43 +321,53 @@ solve_couplings :: proc(couplings: []Coupling, inertia: [COORDINATES]f32, speeds
 	}
 }
 
-row_speed :: proc(row: [COORDINATES]f32, speeds: [COORDINATES]f32) -> f32 {
+row_speed :: proc(row: [Coordinate]f32, speeds: [Coordinate]f32) -> f32 {
 	sum: f32
 	for value, coordinate in row do sum += value * speeds[coordinate]
 	return sum
 }
 
-coordinates_of :: proc(engine_speed: f32, spins: [Corner]f32) -> [COORDINATES]f32 {
-	front := (spins[.Front_Left] + spins[.Front_Right]) / 2
-	rear := (spins[.Rear_Left] + spins[.Rear_Right]) / 2
-	return {
-		engine_speed,
-		(front + rear) / 2,
-		front - rear,
-		spins[.Front_Left] - spins[.Front_Right],
-		spins[.Rear_Left] - spins[.Rear_Right],
+// the rows are orthogonal, so each coordinate is the spins projected on its column
+coordinates_of :: proc(rows: [Corner][Coordinate]f32, engine_speed: f32, spins: [Corner]f32) -> (speeds: [Coordinate]f32) {
+	weights: [Coordinate]f32
+	for row, corner in rows {
+		for value, coordinate in row {
+			speeds[coordinate] += value * spins[corner]
+			weights[coordinate] += value * value
+		}
 	}
+	for &speed, coordinate in speeds do if weights[coordinate] != 0 do speed /= weights[coordinate]
+	speeds[.Engine] = engine_speed
+	return speeds
 }
 
-// N m a differential's plates hold; an open one couples nothing
-differential_limit :: proc(
-	differential: Differential,
-	position: Differential_Position,
-	lock: f32,
-	speeds: [COORDINATES]f32,
-) -> (
-	limit: f32,
-	coupled: bool,
-) {
+// rad/s a differential's input shaft turns at, as a wheel's spin
+differential_input :: proc(rows: [Corner][Coordinate]f32, position: Differential_Position, speeds: [Coordinate]f32) -> f32 {
+	switch position {
+	case .Centre:
+		return speeds[.Gearbox]
+	case .Front:
+		return axle_speed(rows, .Front, speeds)
+	case .Rear:
+		return axle_speed(rows, .Rear, speeds)
+	}
+	return 0
+}
+
+axle_speed :: proc(rows: [Corner][Coordinate]f32, axle: Axle, speeds: [Coordinate]f32) -> f32 {
+	mean: f32
+	for row, corner in rows do if WHEEL_AXLES[corner] == axle do mean += row_speed(row, speeds) / 2
+	return mean
+}
+
+// N m a differential's plates hold, which fade in with its input's speed; an open one couples nothing
+differential_limit :: proc(differential: Differential, lock: f32, input: f32) -> (limit: f32, coupled: bool) {
 	switch kind in differential {
 	case Open_Differential:
 		return 0, false
 	case Locked_Differential:
 		return math.INF_F32, true
 	case Plate_Differential:
-		input := speeds[1]
-		if position == .Front do input += speeds[2] / 2
-		if position == .Rear do input -= speeds[2] / 2
 		fade := clamp((abs(input) - PLATE_LOCK_FROM) / (PLATE_LOCK_FULL - PLATE_LOCK_FROM), 0, 1)
 		return kind.max_torque * lock * fade, true
 	}

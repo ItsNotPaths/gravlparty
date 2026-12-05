@@ -75,18 +75,16 @@ list_hit :: proc(hits: ^Hit_List, hit: Car_Hit) {
 	hits.count += 1
 }
 
-// m/s at the gearbox: the drivetrain solves the gearbox against the mean of all four wheels
-wheel_road_speed :: proc(tyre: Tyre, drivetrain: Drivetrain_State) -> f32 {
-	mean: f32
-	for spin in drivetrain.spins do mean += spin
-	return mean / len(Corner) * tyre.rolling_radius
+// m/s at the gearbox
+wheel_road_speed :: proc(tyre: Tyre, drivetrain: Drivetrain, state: Drivetrain_State) -> f32 {
+	return gearbox_speed(drivetrain, state) * tyre.rolling_radius
 }
 
 // The readings any step leaves, frozen or driven.
-read_car :: proc(tyre: Tyre, state: Car_State, report: ^Car_Report) {
+read_car :: proc(drivetrain: Drivetrain, tyre: Tyre, state: Car_State, report: ^Car_Report) {
 	body := state.body
 	report.ground_speed = linalg.length(body.velocity)
-	report.wheel_speed = wheel_road_speed(tyre, state.drivetrain)
+	report.wheel_speed = wheel_road_speed(tyre, drivetrain, state.drivetrain)
 	report.local_velocity = linalg.quaternion_mul_vector3(conj(body.orientation), body.velocity)
 	// the car's front is -y
 	report.drift_angle = math.atan2(report.local_velocity.x, -report.local_velocity.y)
