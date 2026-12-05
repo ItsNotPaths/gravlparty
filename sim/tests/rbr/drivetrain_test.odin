@@ -317,7 +317,8 @@ a_broken_half_shaft_leaves_the_rest_to_the_differential :: proc(test: ^testing.T
 	testing.expectf(test, locked > plate + 500, "a locked differential drives the other wheel fully: %v N m", locked)
 }
 
-// a locked drivetrain with every wheel braked repeats links; the solve still holds every wheel
+// A locked drivetrain with every wheel braked repeats links; the solve still holds every wheel, sharing the brakes'
+// hold: the rear left is pushed past its own brake, the four together are not.
 @(test)
 locked_and_braked_wheels_stay_held :: proc(test: ^testing.T) {
 	drivetrain := xsara_drivetrain()
@@ -328,6 +329,6 @@ locked_and_braked_wheels_stay_held :: proc(test: ^testing.T) {
 	pushed[.Front_Right].spin_torque = -700
 	pushed[.Rear_Left].spin_torque = 1300
 	pushed[.Rear_Right].spin_torque = 150
-	for _ in 0 ..< 400 do sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = FIRST, brake = 1}, SOUND_DRIVETRAIN, pushed, 400, STEP)
+	for _ in 0 ..< 400 do sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = FIRST, brake = 1, clutch = 1}, SOUND_DRIVETRAIN, pushed, 0, STEP)
 	for speed in state.speeds do testing.expectf(test, abs(speed) < 1e-3, "a held part turned: %v", state.speeds)
 }

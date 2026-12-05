@@ -1,6 +1,5 @@
 package sim
 
-import "core:math"
 
 // (hole drivetrain :tags (physics powertrain) :sev unchecked :needs (engine)) ported: gears and shifting, clutch, differentials, brakes, starter; a parts graph in place of the original's solve; the shift timer, brakes, starter and its battery drain checked against the original, the four wheel solve (clutch out) checked before the parts graph; gears jump out past their torque; gear wear not ported yet; ledger: ledger/drivetrain.txt
 
@@ -364,24 +363,34 @@ gearbox_speed :: proc(drivetrain: Drivetrain, state: Drivetrain_State) -> f32 {
 	return state.speeds[CARRIER_PARTS[driving_differential(drivetrain.driven)]]
 }
 
+// how a capped link holds in a pass: gripping, or slipping at its torque one way or the other
+Grip :: enum {
+	Gripping,
+	Slipping_Forward,
+	Slipping_Back,
+}
+
 // Each link's impulse this step, N s, applied to the speeds. Every link first grips; one whose impulse passes its
-// torque then slips at it, and one slipping whose side overtakes the other grips again, until none changes.
+// torque then slips at it, the way it was pushing, and one slipping whose side overtakes the other grips again,
+// until none changes.
 solve_links :: proc(links: Links, inertia: [Part]f32, speeds: ^[Part]f32, step: f32) -> (impulses: [MAX_LINKS]f32) {
 	free := speeds^
-	slipping: [MAX_LINKS]bool
+	grips: [MAX_LINKS]Grip
 	for _ in 0 ..< GRIP_PASSES {
-		impulses = solve_gripping(links, slipping, inertia, free, step)
+		impulses = solve_gripping(links, grips, inertia, free, step)
 		speeds^ = free
 		for index in 0 ..< links.count do apply_link_impulse(links.items[index].row, impulses[index], inertia, speeds)
 		changed := false
 		for index in 0 ..< links.count {
 			capped, is_capped := links.items[index].hold.(Capped)
 			if !is_capped do continue
-			if slipping[index] {
+			switch grips[index] {
+			case .Gripping:
+				if impulses[index] > capped.limit * step do grips[index], changed = .Slipping_Forward, true
+				if impulses[index] < -capped.limit * step do grips[index], changed = .Slipping_Back, true
+			case .Slipping_Forward, .Slipping_Back:
 				overtaken := row_speed(links.items[index].row, speeds^) * impulses[index] > 0
-				if overtaken do slipping[index], changed = false, true
-			} else if abs(impulses[index]) > capped.limit * step {
-				slipping[index], changed = true, true
+				if overtaken do grips[index], changed = .Gripping, true
 			}
 		}
 		if !changed do break
@@ -390,20 +399,19 @@ solve_links :: proc(links: Links, inertia: [Part]f32, speeds: ^[Part]f32, step: 
 }
 
 // The gripping links' impulses solved together so each holds its row at no speed, with the slipping ones at their
-// torque against the way they slipped. A whisker added to each diagonal keeps links that repeat others, such as a
+// torque. A whisker added to each diagonal keeps links that repeat others, such as a
 // locked differential between two held wheels, from leaving the system singular.
-solve_gripping :: proc(links: Links, slipping: [MAX_LINKS]bool, inertia: [Part]f32, free: [Part]f32, step: f32) -> (impulses: [MAX_LINKS]f32) {
+solve_gripping :: proc(links: Links, grips: [MAX_LINKS]Grip, inertia: [Part]f32, free: [Part]f32, step: f32) -> (impulses: [MAX_LINKS]f32) {
 	speeds := free
 	for index in 0 ..< links.count {
-		if !slipping[index] do continue
-		capped := links.items[index].hold.(Capped)
-		gripping_impulse := -row_speed(links.items[index].row, free) / row_resistance(links.items[index].row, inertia)
-		impulses[index] = math.copy_sign(capped.limit * step, gripping_impulse)
+		if grips[index] == .Gripping do continue
+		most := links.items[index].hold.(Capped).limit * step
+		impulses[index] = grips[index] == .Slipping_Forward ? most : -most
 		apply_link_impulse(links.items[index].row, impulses[index], inertia, &speeds)
 	}
 	gripping: [MAX_LINKS]int
 	count := 0
-	for index in 0 ..< links.count do if !slipping[index] {
+	for index in 0 ..< links.count do if grips[index] == .Gripping {
 		gripping[count] = index
 		count += 1
 	}
@@ -451,12 +459,6 @@ apply_link_impulse :: proc(row: [Part]f32, impulse: f32, inertia: [Part]f32, spe
 row_speed :: proc(row: [Part]f32, speeds: [Part]f32) -> f32 {
 	sum: f32
 	for value, part in row do sum += value * speeds[part]
-	return sum
-}
-
-row_resistance :: proc(row: [Part]f32, inertia: [Part]f32) -> f32 {
-	sum: f32
-	for value, part in row do sum += value * value / inertia[part]
 	return sum
 }
 
