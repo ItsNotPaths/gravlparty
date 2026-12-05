@@ -82,9 +82,9 @@ rest_engine_health :: proc(engine: Engine, state: ^Engine_State) {
 // Oil from a pump the crank drives, shared over the branches to each cylinder and the turbo by their resistance.
 // A leaking branch, a worn pump and a leaking line drain the sump.
 pump_oil :: proc(lubrication: Lubrication, state: ^Engine_State, health: Engine_Health, turbocharged: bool, step: f32) -> Oil_Flow {
-	flow: Oil_Flow
+	// the crank turns the pump whatever reaches the cylinders: dry or turning backwards, every cylinder starves
+	flow := Oil_Flow{pump = lubrication.pump * abs(state.smoothed_speed)}
 	if state.oil <= 0 || state.smoothed_speed <= 0 do return flow
-	flow.pump = lubrication.pump * state.smoothed_speed
 	delivered := health.oil_pump * flow.pump
 
 	conductance: f32
@@ -106,8 +106,8 @@ oil_branch :: proc(lubrication: Lubrication, leak: f32) -> f32 {
 	return lubrication.sound_branch + (lubrication.leaking_branch - lubrication.sound_branch) * leak
 }
 
-// N m against the crank's turning: starved cylinders, a seizing block, and turning backwards.
-// With no pump flow there is no starvation term, as in the original; a dry engine stops by engine_can_run.
+// N m against the crank's turning: starved cylinders, a seizing block, and turning backwards. A pump at a stand
+// starves nothing, as in the original.
 engine_friction :: proc(engine: Engine, state: Engine_State, flow: Oil_Flow) -> f32 {
 	friction: f32
 	if flow.pump > 0 {

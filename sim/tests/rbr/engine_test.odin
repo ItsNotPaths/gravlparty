@@ -353,6 +353,19 @@ leaking_oil_branch_starves_and_drains :: proc(test: ^testing.T) {
 	testing.expectf(test, broken.oil < 0.9, "leaking sump at %v", broken.oil)
 }
 
+// a dry sump still turns the pump with the crank: nothing reaches the cylinders, so all of them starve
+@(test)
+dry_engine_starves_every_cylinder :: proc(test: ^testing.T) {
+	engine := test_engine()
+	dry := sim.rest_engine(engine, 0, 1)
+	run_engine(engine, &dry, RUNNING, HEALTHY, 3000, 1)
+	dry.oil = 0
+	flow := sim.pump_oil(engine.lubrication, &dry, HEALTHY, false, STEP)
+	expected := sim.CYLINDERS * engine.lubrication.starved_friction
+	friction := sim.engine_friction(engine, dry, flow)
+	testing.expectf(test, abs(friction - expected) < 1e-3 * expected, "dry friction %v N m, %v expected", friction, expected)
+}
+
 @(test)
 hot_block_cracks_boosted_cylinders :: proc(test: ^testing.T) {
 	engine := test_engine()
