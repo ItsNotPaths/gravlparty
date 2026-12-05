@@ -160,17 +160,19 @@ gear_ratio :: proc(drivetrain: Drivetrain, gear: Gear) -> (ratio: f32, engaged: 
 }
 
 // The old gear comes out partway into a shift and the new one goes in at its end; between them no torque passes.
+// The time is judged before this step adds to it, as in the original.
 shift_gears :: proc(drivetrain: Drivetrain, state: ^Drivetrain_State, wanted: Gear, step: f32) {
 	if _, shifting := state.shift.?; !shifting && wanted != state.gear do state.shift = Shift{}
 	shift, shifting := &state.shift.?
 	if !shifting do return
 	shift.to = wanted
-	shift.time += step
-	if shift.time >= drivetrain.shift_out do state.gear = Neutral{}
 	if shift.time >= drivetrain.shift_in {
 		state.gear = shift.to
 		state.shift = nil
+		return
 	}
+	if shift.time >= drivetrain.shift_out do state.gear = Neutral{}
+	shift.time += step
 }
 
 // One step of the drivetrain, given the engine's torque at the speed the drivetrain kept. Returns the torque that

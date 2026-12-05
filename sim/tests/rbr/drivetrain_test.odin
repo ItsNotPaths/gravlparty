@@ -180,8 +180,8 @@ shift_cuts_drive_then_engages :: proc(test: ^testing.T) {
 	testing.expect(test, state.gear == FIRST, "still in first at 5 ms")
 	run(drivetrain, &state, second, 4)
 	testing.expect(test, state.gear == sim.Gear(sim.Neutral{}), "out of gear at 15 ms")
-	run(drivetrain, &state, second, 7)
-	testing.expect(test, state.gear == sim.Gear(second), "in second by 32.5 ms")
+	run(drivetrain, &state, second, 8)
+	testing.expect(test, state.gear == sim.Gear(second), "in second by 35 ms")
 	_, shifting := state.shift.?
 	testing.expect(test, !shifting)
 
