@@ -3,7 +3,7 @@ package sim
 import "core:math"
 import "core:math/linalg"
 
-// (hole wheel :tags (physics chassis) :sev unchecked :needs (rigid-body collision spring-damper tyre)) geometry, travel, forces to the car, anti-roll bar, ground blend and bumps ported, the corner's own load damage too, not yet checked against the original; ledger: ledger/wheel.txt
+// (hole wheel :tags (physics chassis) :sev unchecked :needs (rigid-body collision spring-damper tyre)) geometry, travel, forces to the car, anti-roll bar, ground blend and bumps ported, the corner's own load damage too; the pose and the step on a fixed ground checked against the original, the contact search, car spin, bar and corner damage not; ledger: ledger/wheel.txt
 
 // One corner's suspension: a lower wishbone hinged on the body, a strut from its outer joint up to the top
 // mount, and a steering rod from the hub carrier to the rack. Body points are in the car frame (x to the side,
