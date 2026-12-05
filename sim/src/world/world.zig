@@ -45,8 +45,15 @@ pub const Slot = union(enum) {
 // the kinds its kind meets
 pub const Caster = union(enum) { any, slot: u32 };
 
-// a cast's face: the level's triangle, a slot's body or a sleeping prop. velocity: the face's, at point
-pub const Cast = struct { fraction: f32, point: V3, normal: V3, velocity: V3, on: union(enum) { level: u32, slot: u32, prop: u32 } };
+// what a cast or a touch met: the level's triangle, a slot's body or a sleeping prop
+pub const On = union(enum) { level: u32, slot: u32, prop: u32 };
+
+// a cast's face. velocity: the face's, at point
+pub const Cast = struct { fraction: f32, point: V3, normal: V3, velocity: V3, on: On };
+
+// a body's touch: normal the way out for it; depth < 0 a gap its motion can close in the step; velocity the other
+// side's, at point
+pub const Touch = struct { point: V3, normal: V3, depth: f32, velocity: V3, on: On };
 
 fn slotKind(slot: Slot) contact.Kind {
     return switch (slot) {
@@ -373,6 +380,46 @@ pub const World = struct {
             best = .{ .fraction = face.fraction, .point = from + ray * vec.splat(face.fraction), .normal = face.normal, .velocity = vec.splat(0), .on = .{ .prop = @intCast(index) } };
         }
         return best;
+    }
+
+    // what a body at pose would touch as the body in slot does, from all but that slot: the level's triangles, the
+    // other slots' bodies and the sleeping props, out to what its motion can close in the step. Nothing moves or
+    // wakes. When out is full, the ones found first
+    pub fn touches(world: *World, slot: usize, body: FreeBody, pose: body_model.State, out: []Touch, dt: f32) []Touch {
+        var state = pose;
+        const bodies = world.room.bodies;
+        const slot_of = world.room.slot_of;
+        bodies[0] = .of(body.rigid(), body.hull, &state, slotKind(world.slots[slot]));
+        var count: usize = 1;
+        for (world.slots, 0..) |*other, other_index| {
+            if (other_index == slot) continue;
+            bodies[count] = world.pairBody(other) orelse continue;
+            slot_of[count] = @intCast(other_index);
+            count += 1;
+        }
+        const moving = count;
+        count = world.gatherSleepers(bodies, 1, count, dt);
+        const found = world.room.found;
+        var level_count: usize = 0;
+        if (world.level.track) |*track| {
+            const pair = [2]contact.Body{ bodies[0], world.level.body() };
+            level_count = contact.collideLevel(&pair, 1, world.meets, track, world.level.surfaces, found, dt).len;
+        }
+        const pairs = found[0 .. level_count + contact.collideWith(bodies[0..count], world.meets, found[level_count..], dt).len];
+        const written = @min(pairs.len, out.len);
+        for (pairs[0..written], out[0..written], 0..) |pair, *touch, index| {
+            const point = pair.contact.point;
+            touch.* = .{ .point = point, .normal = pair.contact.normal, .depth = pair.contact.depth, .velocity = vec.splat(0), .on = undefined };
+            if (index < level_count) {
+                touch.on = .{ .level = pair.second_piece };
+            } else if (pair.second < moving) {
+                touch.on = .{ .slot = slot_of[pair.second] };
+                touch.velocity = body_model.pointVelocity(bodies[pair.second].state.*, point);
+            } else {
+                touch.on = .{ .prop = world.room.sleeper_of[pair.second - moving] };
+            }
+        }
+        return out[0..written];
     }
 
     // a slot's car stands only on the kinds its kind meets

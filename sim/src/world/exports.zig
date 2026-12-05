@@ -242,13 +242,46 @@ fn castFor(world: *World, caster: world_model.Caster, from: *const [3]f32, to: *
         found.* = false;
         return true;
     };
-    const on: CastOn, const index = switch (cast.on) {
+    const on, const index = onAbi(cast.on);
+    out.* = .{ .fraction = cast.fraction, .point = cast.point, .normal = cast.normal, .velocity = cast.velocity, .on = on, .index = index };
+    found.* = true;
+    return true;
+}
+
+fn onAbi(on: world_model.On) struct { u32, u32 } {
+    const kind: CastOn, const index = switch (on) {
         .level => |triangle| .{ .level, triangle },
         .slot => |slot| .{ .slot, slot },
         .prop => |prop| .{ .prop, prop },
     };
-    out.* = .{ .fraction = cast.fraction, .point = cast.point, .normal = cast.normal, .velocity = cast.velocity, .on = @intFromEnum(on), .index = index };
-    found.* = true;
+    return .{ @intFromEnum(kind), index };
+}
+
+// a body's touch: normal the way out for it; depth < 0 a gap its motion can close in the step; velocity the other
+// side's, at point; on and index as a cast's
+pub const WorldTouch = extern struct { point: [3]f32, normal: [3]f32, depth: f32, velocity: [3]f32, on: u32, index: u32 };
+
+// what the body at the pose would touch as the body in slot does, from all but that slot: the level's triangles, the
+// other slots' bodies and the sleeping props, out to what its motion can close in a step of dt. Nothing moves or
+// wakes. At most limit, the ones found first; how many in count. false: a null pointer, a slot out of range or open,
+// a body world_add_body refuses, a pose not finite, dt out of (0, sim max_dt]
+pub export fn world_touches(world: ?*World, slot: u32, body: ?*const FreeBody, pose: ?*const sim_model.State, dt: f32, out: ?[*]WorldTouch, limit: u32, count: ?*u32) bool {
+    const target = world orelse return false;
+    const given = body orelse return false;
+    const start = pose orelse return false;
+    const list = out orelse return false;
+    const written = count orelse return false;
+    if (slot >= target.slots.len or target.slots[slot] == .open or !sim_model.validState(start.*) or !sim_model.validDt(dt)) return false;
+    var memory: [contact.max_corners * (@sizeOf(chassis.Piece) + @sizeOf(V3)) + 64]u8 align(16) = undefined;
+    var fixed: std.heap.FixedBufferAllocator = .init(&memory);
+    const free_body = copyBody(given.*, fixed.allocator()) catch return false;
+    var found: [contact.max_contacts]world_model.Touch = undefined;
+    const touches = target.touches(slot, free_body, sim_model.fromAbi(start.*), found[0..@min(limit, found.len)], dt);
+    for (touches, list[0..touches.len]) |touch, *result| {
+        const on, const index = onAbi(touch.on);
+        result.* = .{ .point = touch.point, .normal = touch.normal, .depth = touch.depth, .velocity = touch.velocity, .on = on, .index = index };
+    }
+    written.* = @intCast(touches.len);
     return true;
 }
 

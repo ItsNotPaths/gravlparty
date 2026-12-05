@@ -1312,6 +1312,79 @@ test "a slot's own body is never its ground, and it stands only on kinds it meet
     try expect(!exports.world_cast_for_slot(&world, max_slots, &.{ 0, 0, 1 }, &.{ 0, 0, -1 }, &hit, &found));
 }
 
+fn touchesOf(world: *World, slot: u32, pose: sim.State, out: []exports.WorldTouch) ![]exports.WorldTouch {
+    var count: u32 = undefined;
+    try expect(exports.world_touches(world, slot, &box, &pose, dt, out.ptr, @intCast(out.len), &count));
+    return out[0..count];
+}
+
+fn allOn(touches: []const exports.WorldTouch, on: exports.CastOn, index: u32) bool {
+    for (touches) |touch| if (touch.on != @intFromEnum(on) or touch.index != index) return false;
+    return touches.len > 0;
+}
+
+test "a body's touches: the level's triangle, a slot's body with its motion, a sleeping prop; never its own slot's, and nothing moves" {
+    var world = try World.init(max_slots);
+    defer world.deinit();
+    const surfaces = [_]exports.LevelSurface{.{ .friction = 0.5, .softness = std.math.inf(f32) }};
+    const triangles = strips(0);
+    try expect(exports.world_set_triangles(&world, &triangles, triangles.len, &surfaces, 1));
+    try expect(exports.world_set_props(&world, &[_]exports.PropModel{propModel(25)}, 1, &[_]exports.PropPlacement{placeAt(0, 5, 5, post_rest)}, 1));
+    var moving = boxAt(0, 0, box_rest);
+    moving.velocity = .{ 2, 0, 0 };
+    try expect(exports.world_add_body(&world, 0, &box, &moving));
+    try expect(exports.world_add_body(&world, 1, &box, &boxAt(20, 0, box_rest)));
+    var buffer: [64]exports.WorldTouch = undefined;
+
+    const sunk = 0.01; // m into what it rests on
+    const ground = try touchesOf(&world, 1, boxAt(5, 0, box_rest - sunk), &buffer);
+    try expect(allOn(ground, .level, 2)); // the right strip's first
+    for (ground) |touch| try expect(touch.normal[2] > 0.999 and @abs(touch.depth - sunk) < 1e-3 and touch.velocity[0] == 0);
+
+    const stacked = boxAt(0, 0, box_rest + 0.4 - sunk);
+    const top = try touchesOf(&world, 1, stacked, &buffer);
+    try expect(allOn(top, .slot, 0));
+    for (top) |touch| try expect(touch.normal[2] > 0.999 and @abs(touch.velocity[0] - 2) < 1e-5);
+    try expect((try touchesOf(&world, 0, stacked, &buffer)).len == 0); // its own body is not there for it
+
+    const post = try touchesOf(&world, 1, boxAt(5, 5, post_rest + 0.6 + 0.03 + 0.2 - sunk), &buffer);
+    try expect(allOn(post, .prop, 0));
+    for (post) |touch| try expect(touch.normal[2] > 0.999 and touch.velocity[0] == 0);
+
+    try expect((try touchesOf(&world, 1, boxAt(5, 0, 3), &buffer)).len == 0); // in the air
+    try expect((try touchesOf(&world, 1, boxAt(5, 0, box_rest - sunk), buffer[0..1])).len == 1);
+
+    var state: sim.State = undefined;
+    try expect(exports.world_get_state(&world, 0, &state) and std.meta.eql(state, moving));
+    try expect(!exports.world_get_state(&world, 2, &state)); // the post still asleep, no slot taken
+}
+
+test "the C ABI refuses touches it cannot find" {
+    var world = try World.init(max_slots);
+    defer world.deinit();
+    try expect(exports.world_add_body(&world, 0, &box, &boxAt(0, 0, box_rest)));
+    var buffer: [4]exports.WorldTouch = undefined;
+    var count: u32 = undefined;
+    const pose = boxAt(0, 0, 1);
+    try expect(exports.world_touches(&world, 0, &box, &pose, dt, &buffer, buffer.len, &count) and count == 0); // no level
+    try expect(!exports.world_touches(null, 0, &box, &pose, dt, &buffer, buffer.len, &count));
+    try expect(!exports.world_touches(&world, 0, null, &pose, dt, &buffer, buffer.len, &count));
+    try expect(!exports.world_touches(&world, 0, &box, null, dt, &buffer, buffer.len, &count));
+    try expect(!exports.world_touches(&world, 0, &box, &pose, dt, null, buffer.len, &count));
+    try expect(!exports.world_touches(&world, 0, &box, &pose, dt, &buffer, buffer.len, null));
+    try expect(!exports.world_touches(&world, 1, &box, &pose, dt, &buffer, buffer.len, &count)); // open
+    try expect(!exports.world_touches(&world, max_slots, &box, &pose, dt, &buffer, buffer.len, &count));
+    try expect(!exports.world_touches(&world, 0, &box, &boxAt(std.math.nan(f32), 0, 1), dt, &buffer, buffer.len, &count));
+    try expect(!exports.world_touches(&world, 0, &box, &pose, 0, &buffer, buffer.len, &count));
+    try expect(!exports.world_touches(&world, 0, &box, &pose, std.math.inf(f32), &buffer, buffer.len, &count));
+    const empty_piece = [1]exports.Piece{.{ .corners = &box_corners, .corner_count = 0 }};
+    var hollow = box;
+    hollow.pieces = &empty_piece;
+    try expect(!exports.world_touches(&world, 0, &hollow, &pose, dt, &buffer, buffer.len, &count));
+    hollow.pieces = null;
+    try expect(!exports.world_touches(&world, 0, &hollow, &pose, dt, &buffer, buffer.len, &count));
+}
+
 // the test as the hosted cars' host, slots[i] held along -y at along[i] when given: each car's vehicle step up to its
 // new velocity is gravity and the hold; then the world's step; then each one's move
 fn stepHosted(world: *World, slots: []const u32, along: []const ?f32) !void {
