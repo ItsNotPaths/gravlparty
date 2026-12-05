@@ -109,7 +109,8 @@ wheel_pose :: proc(suspension: Suspension, damage: Corner_Damage, platform_heigh
 	axle.y = -wobble * math.sin(wheel_angle)
 	pose.axle = pose.carrier * linalg.normalize(axle)
 	pose.hub = pose.joint + pose.carrier * suspension.hub_point - pose.axle * hub_offset
-	pose.strut_axis = -up
+	// the strut itself, which stands off the line from the joint to the top mount by its offset
+	pose.strut_axis = -(pose.carrier * [3]f32{0, 0, 1})
 	return
 }
 
