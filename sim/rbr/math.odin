@@ -2,7 +2,7 @@ package sim
 
 import "core:math"
 
-// (hole deterministic-math :tags (physics base) :sev missing-system) sin, cos, atan2 and pow come from core:math, which is the browser's Math on the web; ours in plain Odin give the same bits everywhere
+// (hole deterministic-math :tags (physics base) :sev missing-system) sin, cos, atan2 and pow come from core:math, which can round differently per platform and C library; ours in plain Odin give the same bits everywhere
 
 // (hole math :tags (physics base) :sev unchecked) curve lookup and gas, ported; not yet checked against the original; ledger: ledger/math.txt
 
