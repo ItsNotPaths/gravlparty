@@ -1,6 +1,6 @@
 package sim
 
-// (hole damage :tags (physics vehicle) :sev unchecked :needs (car)) settings, dents, window cracks, broken lamps, the zone table and its effects on the engine, clutch, gears, brakes, starter and corners, ported; latches, hinges and mounts of the loose parts, ported; wheels' drive coming off and a broken gearbox wait on the drivetrain; a hit's zones come from the car's own hull, by a ray from the centre out 10 m through the hit point; ledger: ledger/damage.txt
+// (hole damage :tags (physics vehicle) :sev unchecked :needs (car)) settings, dents, window cracks, broken lamps, the zone table and its effects on the engine, clutch, gears, brakes, starter and corners, ported; latches, hinges and mounts of the loose parts, ported; wheels' drive coming off and a broken gearbox wait on the drivetrain; a hit's zones come from the car's own hull, by a ray from the centre out 10 m through the hit point; the hit report, dents, the zone table and the part rules checked against the original by what breaks, the amounts not (the random generators differ); ledger: ledger/damage.txt
 
 // The game's damage setting. Off is no damage at all; the original still dented the body then.
 Damage_Mode :: enum {
