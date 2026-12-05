@@ -62,6 +62,24 @@ damage_off_does_nothing :: proc(test: ^testing.T) {
 	testing.expect_value(test, state.dents[1], 0)
 }
 
+// a hit the hull named no zone for, or past the original's 63, sets nothing off and dents nothing
+@(test)
+hit_outside_the_zones_does_nothing :: proc(test: ^testing.T) {
+	table := damage_table()
+	defer free(table)
+	table[0] = table[1]
+	table[0].entries = table[6].entries
+	table[0].entry_count = table[6].entry_count
+	table[64] = table[0]
+	for zone in ([?]u8{0, 64}) {
+		car := sound_car()
+		state := hit_at_setting(table, .Full, &car, zone, zone, 50000)
+		testing.expect_value(test, car.drivetrain.brakes, true)
+		testing.expect_value(test, state.dents[zone], 0)
+		testing.expect_value(test, state.dents[2], 0)
+	}
+}
+
 @(test)
 hit_past_the_threshold_sets_off_the_part :: proc(test: ^testing.T) {
 	table := damage_table()

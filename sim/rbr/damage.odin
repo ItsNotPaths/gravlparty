@@ -176,17 +176,27 @@ report_hit :: proc(
 	if state.mode == .Off do return
 	setting := DAMAGE_SETTINGS[state.mode]
 	strength := setting.hit_scale * impulse
-	set_off(table[part_zone], setting, state, targets, strength)
+	if counts_as_zone(part_zone) do set_off(table[part_zone], setting, state, targets, strength)
 	zone := table[body_zone]
 	// the original stopped denting the neighbours at the first one it raised
-	dent(state, body_zone, zone.dent_scale * impulse)
-	for link in zone.spreads[:zone.spread_count] do dent(state, link.zone, link.weight * zone.dent_scale * impulse)
+	if counts_as_zone(body_zone) {
+		dent(state, body_zone, zone.dent_scale * impulse)
+		for link in zone.spreads[:zone.spread_count] do dent(state, link.zone, link.weight * zone.dent_scale * impulse)
+	}
 	for link in zone.reaches[:zone.reach_count] do set_off(table[link.zone], setting, state, targets, link.weight * strength)
 	if setting.engine_fire && zone.fire_share * strength > ENGINE_FIRE_IMPULSE {
 		for &cylinder in targets.engine.cylinders do cylinder.spark = false
 		targets.drivetrain.starter = false
 		state.lamps_dead = true
 	}
+}
+
+// Zone 0 is a hit the hull named no zone for; the original kept 63 zones above it and let any other number pass
+// without a dent or a part set off.
+DAMAGE_ZONES :: 64
+
+counts_as_zone :: proc(zone: u8) -> bool {
+	return zone > 0 && zone < DAMAGE_ZONES
 }
 
 dent :: proc(state: ^Damage_State, zone: u8, amount: f32) {
