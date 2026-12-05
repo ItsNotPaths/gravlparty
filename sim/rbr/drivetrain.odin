@@ -1,5 +1,6 @@
 package sim
 
+import "core:math"
 
 // (hole drivetrain :tags (physics powertrain) :sev unchecked :needs (engine)) ported: gears and shifting, clutch, differentials, brakes, starter; a parts graph in place of the original's solve; the shift timer, brakes, starter and its battery drain checked against the original, the four wheel solve (clutch out) checked before the parts graph; gears jump out past their torque; gear wear not ported yet; ledger: ledger/drivetrain.txt
 
@@ -179,8 +180,11 @@ PLATE_LOCK_FULL :: 2.0 // rad/s
 STARTER_FULL_SPEED :: 300.0 // rad/s
 STARTER_CUT_SPEED :: 400.0 // rad/s
 BATTERY_DRAIN :: 0.02 // per second at full share
-// the most times the gripping links are sorted again into gripping and slipping
-GRIP_PASSES :: 8
+// the most passes sorting the capped links into gripping and slipping, one link each pass
+GRIP_PASSES :: 4 * MAX_LINKS
+// rad/s a link may be in the wrong by, over the rounding of speeds in the hundreds; less and a link slipping at
+// exactly its torque flips back and forth
+GRIP_TOLERANCE :: 1e-3
 
 // a row the solve holds at no relative speed, rigid or up to a torque
 Rigid :: struct {}
@@ -370,9 +374,9 @@ Grip :: enum {
 	Slipping_Back,
 }
 
-// Each link's impulse this step, N s, applied to the speeds. Every link first grips; one whose impulse passes its
-// torque then slips at it, the way it was pushing, and one slipping whose side overtakes the other grips again,
-// until none changes.
+// Each link's impulse this step, N s, applied to the speeds. Every link first grips. Each pass then changes the one
+// link most in the wrong: a gripping one pushing furthest past its torque slips at it, the way it was pushing; a
+// slipping one whose side overtakes the other grips again. One at a time, so the passes cannot go round in a ring.
 solve_links :: proc(links: Links, inertia: [Part]f32, speeds: ^[Part]f32, step: f32) -> (impulses: [MAX_LINKS]f32) {
 	free := speeds^
 	grips: [MAX_LINKS]Grip
@@ -380,20 +384,28 @@ solve_links :: proc(links: Links, inertia: [Part]f32, speeds: ^[Part]f32, step: 
 		impulses = solve_gripping(links, grips, inertia, free, step)
 		speeds^ = free
 		for index in 0 ..< links.count do apply_link_impulse(links.items[index].row, impulses[index], inertia, speeds)
-		changed := false
+		worst: Maybe(int)
+		worst_wrong: f32 = GRIP_TOLERANCE
 		for index in 0 ..< links.count {
 			capped, is_capped := links.items[index].hold.(Capped)
 			if !is_capped do continue
+			wrong: f32
 			switch grips[index] {
 			case .Gripping:
-				if impulses[index] > capped.limit * step do grips[index], changed = .Slipping_Forward, true
-				if impulses[index] < -capped.limit * step do grips[index], changed = .Slipping_Back, true
+				wrong = (abs(impulses[index]) - capped.limit * step) * row_resistance(links.items[index].row, inertia)
 			case .Slipping_Forward, .Slipping_Back:
-				overtaken := row_speed(links.items[index].row, speeds^) * impulses[index] > 0
-				if overtaken do grips[index], changed = .Gripping, true
+				wrong = row_speed(links.items[index].row, speeds^) * math.sign(impulses[index])
 			}
+			if wrong > worst_wrong do worst, worst_wrong = index, wrong
 		}
-		if !changed do break
+		index, found := worst.?
+		if !found do break
+		switch grips[index] {
+		case .Gripping:
+			grips[index] = impulses[index] > 0 ? .Slipping_Forward : .Slipping_Back
+		case .Slipping_Forward, .Slipping_Back:
+			grips[index] = .Gripping
+		}
 	}
 	return impulses
 }
@@ -459,6 +471,13 @@ apply_link_impulse :: proc(row: [Part]f32, impulse: f32, inertia: [Part]f32, spe
 row_speed :: proc(row: [Part]f32, speeds: [Part]f32) -> f32 {
 	sum: f32
 	for value, part in row do sum += value * speeds[part]
+	return sum
+}
+
+// rad/s a unit impulse along the row changes its speed by
+row_resistance :: proc(row: [Part]f32, inertia: [Part]f32) -> f32 {
+	sum: f32
+	for value, part in row do sum += value * value / inertia[part]
 	return sum
 }
 

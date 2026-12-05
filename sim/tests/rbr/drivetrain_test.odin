@@ -1,5 +1,6 @@
 package tests
 
+import "core:math/rand"
 import "core:testing"
 import sim "../../rbr"
 
@@ -331,4 +332,43 @@ locked_and_braked_wheels_stay_held :: proc(test: ^testing.T) {
 	pushed[.Rear_Right].spin_torque = 150
 	for _ in 0 ..< 400 do sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, {gear = FIRST, brake = 1, clutch = 1}, SOUND_DRIVETRAIN, pushed, 0, STEP)
 	for speed in state.speeds do testing.expectf(test, abs(speed) < 1e-3, "a held part turned: %v", state.speeds)
+}
+
+spin_energy :: proc(drivetrain: sim.Drivetrain, state: sim.Drivetrain_State) -> f32 {
+	inertia := sim.part_inertia(drivetrain, ENGINE_INERTIA)
+	energy: f32
+	for speed, part in state.speeds do energy += inertia[part] * speed * speed / 2
+	return energy
+}
+
+// With nothing driving the parts, the clutch, plates and brakes only take energy out, however they grip or slip.
+@(test)
+couplings_never_add_energy :: proc(test: ^testing.T) {
+	random_state := rand.create(7)
+	context.random_generator = rand.default_random_generator(&random_state)
+	drivetrain := xsara_drivetrain()
+	for _ in 0 ..< 2000 {
+		state := rolling_drivetrain(drivetrain, rand.float32_range(0, 10), FIRST)
+		for corner in sim.Corner {
+			spin := state.speeds[sim.WHEEL_PARTS[corner]] + rand.float32_range(-3, 3)
+			state.speeds[sim.WHEEL_PARTS[corner]] = spin
+			state.speeds[sim.SIDE_PARTS[corner]] = spin
+		}
+		state.speeds[.Front_Carrier] = (state.speeds[.Front_Left_Side] + state.speeds[.Front_Right_Side]) / 2
+		state.speeds[.Rear_Carrier] = (state.speeds[.Rear_Left_Side] + state.speeds[.Rear_Right_Side]) / 2
+		state.speeds[.Engine] += rand.float32_range(-100, 100)
+		wheels: [sim.Corner]sim.Wheel_Drag
+		for &wheel in wheels do if rand.float32() < 0.5 do wheel.hold_torque = rand.float32_range(0, 3000)
+		controls := sim.Drivetrain_Controls {
+			gear   = FIRST,
+			clutch = rand.float32(),
+			brake  = rand.float32() < 0.3 ? rand.float32() : 0,
+			locks  = {.Centre = rand.float32(), .Front = rand.float32(), .Rear = rand.float32()},
+		}
+		before := spin_energy(drivetrain, state)
+		state.last_engine_torque = 0
+		sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, controls, SOUND_DRIVETRAIN, wheels, 0, STEP)
+		after := spin_energy(drivetrain, state)
+		if !testing.expectf(test, after <= before * (1 + 1e-4) + 1e-2, "energy grew from %v to %v", before, after) do return
+	}
 }
