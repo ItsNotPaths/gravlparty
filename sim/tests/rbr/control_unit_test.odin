@@ -172,7 +172,9 @@ automatic_shifts_up_only_when_moving :: proc(test: ^testing.T) {
 
 	control(&fixture, FULL_THROTTLE, KEEP, 8)
 	testing.expect_value(test, fixture.state.wanted, sim.Gear(sim.Forward_Gear{1}))
-	testing.expect_value(test, fixture.state.hold, fixture.unit.up_hold - STEP)
+	testing.expect_value(test, fixture.state.hold, fixture.unit.up_hold)
+	control(&fixture, FULL_THROTTLE, KEEP, 8)
+	testing.expect_value(test, fixture.state.hold, fixture.unit.up_hold) // not counting while the shift is under way
 }
 
 @(test)

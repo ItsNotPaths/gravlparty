@@ -147,7 +147,6 @@ update_control_unit :: proc(
 	commands.drivetrain.locks = differential_locks(unit, drive, pedals)
 
 	state.shift_cut = max(state.shift_cut - step, 0)
-	state.hold = max(state.hold - step, 0)
 	return commands
 }
 
@@ -246,8 +245,8 @@ refuses_downshift :: proc(
 	return false
 }
 
-// A launch holds the upshift time and a stop to neutral the downshift time, into or out of reverse alike, as in the
-// original.
+// The hold counts down only here, in gear and on a step that shifts nothing, as in the original: not through the
+// shift itself.
 drive_automatic_gearbox :: proc(
 	unit: Control_Unit,
 	assists: Assists,
@@ -261,46 +260,70 @@ drive_automatic_gearbox :: proc(
 ) {
 	_, shifting := drive.shift.?
 	if shifting || drive.gear != state.wanted do return
-	speed := abs(road_speed)
-	ready := state.hold <= 0
+	if !pick_automatic_gear(unit, assists, engine, drivetrain, drive, state, pedals, abs(road_speed), step) {
+		state.hold = max(state.hold - step, 0)
+	}
+}
 
+// A launch holds the upshift time and a stop to neutral the downshift time, into or out of reverse alike, as in the
+// original. Returns whether it asked for a gear.
+@(private = "file")
+pick_automatic_gear :: proc(
+	unit: Control_Unit,
+	assists: Assists,
+	engine: Engine,
+	drivetrain: Drivetrain,
+	drive: Drivetrain_State,
+	state: ^Control_Unit_State,
+	pedals: Pedals,
+	speed: f32,
+	step: f32,
+) -> (
+	shifted: bool,
+) {
+	ready := state.hold <= 0
 	switch gear in drive.gear {
 	case Reverse:
-		if !standing_still(state, speed, pedals.brake, step) || !ready do return
+		if !standing_still(state, speed, pedals.brake, step) || !ready do return false
 		state.standing = 0
 		set_gear(state, Neutral{}, unit.down_hold)
-		return
+		return true
 	case Neutral:
 		state.reversing = pedals.brake > pedals.throttle
-		if !ready || drive.engine_speed <= LAUNCH_SPEED do return
+		if !ready || drive.engine_speed <= LAUNCH_SPEED do return false
 		if pedals.throttle > LAUNCH_PEDAL && pedals.brake < LAUNCH_OTHER_PEDAL {
 			set_gear(state, Forward_Gear{0}, unit.up_hold)
-		} else if pedals.brake > LAUNCH_PEDAL && pedals.throttle < LAUNCH_OTHER_PEDAL {
-			set_gear(state, Reverse{}, unit.up_hold)
+			return true
 		}
-		return
+		if pedals.brake > LAUNCH_PEDAL && pedals.throttle < LAUNCH_OTHER_PEDAL {
+			set_gear(state, Reverse{}, unit.up_hold)
+			return true
+		}
+		return false
 	case Forward_Gear:
 		state.reversing = false
 		if gear.index == 0 && standing_still(state, speed, pedals.throttle, step) {
-			if !ready do return
+			if !ready do return false
 			state.standing = 0
 			set_gear(state, Neutral{}, unit.down_hold)
-			return
+			return true
 		}
 		if gear.index > 0 do state.standing = 0
-		if !ready do return
+		if !ready do return false
 		points := unit.shift_points[gear.index]
 		// The original let an upshift through at exactly standing still.
 		if up, set := points.up.?; set && drive.engine_speed > up && speed >= UPSHIFT_SPEED {
 			set_gear(state, gear_above(drivetrain, drive.gear), unit.up_hold)
-			return
+			return true
 		}
 		// The original skipped the gear guard on its own downshifts.
 		if down, set := points.down.?; set && drive.engine_speed < down {
-			if refuses_downshift(assists, engine, drivetrain, drive, road_speed) do return
+			if refuses_downshift(assists, engine, drivetrain, drive, speed) do return false
 			set_gear(state, gear_below(drive.gear), unit.down_hold)
+			return true
 		}
 	}
+	return false
 }
 
 // Counts the time stopped with the driving pedal up, judged before this step adds to it, as in the original. The
