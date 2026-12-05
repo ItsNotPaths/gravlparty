@@ -2,7 +2,7 @@ package sim
 
 import "core:math"
 
-// (hole drivetrain :tags (physics powertrain) :sev unchecked :needs (engine)) ported: gears and shifting, clutch, differentials, brakes, starter, one coupled solve; the shift timer, brakes and four wheel solve (clutch out) checked against the original; gears jump out past their torque; gear wear has no lock event to measure in the one solve, the wheels' drive coming off needs its own coordinate in it, and what a broken gearbox stops is not read (the operable test); ledger: ledger/drivetrain.txt
+// (hole drivetrain :tags (physics powertrain) :sev unchecked :needs (engine)) ported: gears and shifting, clutch, differentials, brakes, starter, one coupled solve; the shift timer, brakes, starter and its battery drain and the four wheel solve (clutch out) checked against the original; gears jump out past their torque; gear wear has no lock event to measure in the one solve, the wheels' drive coming off needs its own coordinate in it, and what a broken gearbox stops is not read (the operable test); ledger: ledger/drivetrain.txt
 
 // The engine turns the gearbox through the clutch; the gearbox drives the centre differential, which splits to the
 // front and rear differentials, each splitting to its two wheels. The clutch, the differentials' plates and the
