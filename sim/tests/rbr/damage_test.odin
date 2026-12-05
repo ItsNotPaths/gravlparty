@@ -62,7 +62,7 @@ damage_off_does_nothing :: proc(test: ^testing.T) {
 	testing.expect_value(test, state.dents[1], 0)
 }
 
-// a hit the hull named no zone for, or past the original's 63, sets nothing off and dents nothing
+// a hit the hull named no zone for, or past the original's 63, sets none of its own parts off and dents nothing
 @(test)
 hit_outside_the_zones_does_nothing :: proc(test: ^testing.T) {
 	table := damage_table()
@@ -70,6 +70,7 @@ hit_outside_the_zones_does_nothing :: proc(test: ^testing.T) {
 	table[0] = table[1]
 	table[0].entries = table[6].entries
 	table[0].entry_count = table[6].entry_count
+	table[0].reach_count = 0
 	table[64] = table[0]
 	for zone in ([?]u8{0, 64}) {
 		car := sound_car()
