@@ -89,6 +89,7 @@ pub const Mesh = struct {
     materials: []Material, // by material index, as the car's step reads them (sim.zig Sim.fitLevel)
     cells: std.AutoHashMapUnmanaged(Cell, Range) = .empty,
     references: []u32 = &.{}, // triangle indices, grouped by cell
+    lowest: ?f32 = null, // the lowest corner's height; none without triangles
 
     pub fn init(allocator: std.mem.Allocator, triangles: []const Triangle, materials: []const Material) !Mesh {
         var mesh: Mesh = .{ .arena = .init(allocator), .triangles = &.{}, .materials = &.{} };
@@ -96,6 +97,9 @@ pub const Mesh = struct {
         const arena_allocator = mesh.arena.allocator();
         mesh.triangles = try arena_allocator.dupe(Triangle, triangles);
         mesh.materials = try arena_allocator.dupe(Material, materials);
+        for (mesh.triangles) |triangle| for (triangle.corners) |corner| {
+            mesh.lowest = if (mesh.lowest) |lowest| @min(lowest, corner[2]) else corner[2];
+        };
         try markSeams(mesh.triangles, allocator);
         try mesh.bin(allocator);
         return mesh;

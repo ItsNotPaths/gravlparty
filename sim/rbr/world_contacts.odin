@@ -43,7 +43,15 @@ end_world :: proc(link: World_Link, allocator := context.allocator) {
 	delete(link.ground_of, allocator)
 }
 
-// Where a prop is now.
+// A prop that fell off the level: gone, its slot freed; it has no pose.
+prop_lost :: proc(link: World_Link, prop: int) -> bool {
+	lost: bool
+	read := gravlparty.world_prop_lost(link.world, u32(prop), &lost)
+	assert(read)
+	return lost
+}
+
+// Where a prop is now; never one lost.
 prop_pose :: proc(link: World_Link, prop: int) -> Body_Pose {
 	state: gravlparty.State
 	read := gravlparty.world_get_prop_state(link.world, u32(prop), &state)

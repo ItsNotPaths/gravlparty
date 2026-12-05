@@ -822,7 +822,7 @@ fn placeAt(model: u32, x: f32, y: f32, z: f32) exports.PropPlacement {
 // the slot the prop is awake in
 fn propSlot(world: *const World, index: u32) ?u32 {
     return switch (world.props.places[index]) {
-        .placed, .asleep => null,
+        .placed, .asleep, .lost => null,
         .awake => |slot| slot,
     };
 }
@@ -1065,6 +1065,48 @@ test "a rollback crosses a wake and a sleep: from before the prop woke and from 
     try expect(world.props.places[0] == .asleep);
 }
 
+test "a prop knocked off the level falls, is lost and hands its slot back; a rollback crosses the loss" {
+    var world = try World.init(max_slots);
+    defer world.deinit();
+    try world.level.setTrack(try level());
+    // beyond the wall, the post on the ground's far edge
+    try expect(exports.world_set_props(&world, &[_]exports.PropModel{propModel(25)}, 1, &[_]exports.PropPlacement{placeAt(0, 0, -49.6, post_rest)}, 1));
+    var sliding = boxAt(0, -46, box_rest);
+    sliding.velocity[1] = -10;
+    try expect(exports.world_add_body(&world, 0, &box, &sliding));
+    const none: [max_slots]sim.Input = @splat(.{});
+    var before_buffer: [max_snapshot_size]u8 = undefined;
+    const before = saveWorld(&world, &before_buffer);
+    var hashes: [600]u64 = undefined;
+    var lost_at: ?usize = null;
+    for (&hashes, 0..) |*hash, step| {
+        world.step(&none, dt);
+        hash.* = world.hash();
+        if (lost_at == null and world.props.places[0] == .lost) lost_at = step;
+    }
+    try expect(lost_at != null);
+    for (world.slots) |slot| try expect(slot != .prop);
+    var state: sim.State = undefined;
+    try expect(!exports.world_get_prop_state(&world, 0, &state));
+    var lost: bool = undefined;
+    try expect(exports.world_prop_lost(&world, 0, &lost) and lost);
+    try expect(!exports.world_prop_lost(&world, 1, &lost));
+    try expect(!exports.world_prop_lost(&world, 0, null));
+    var after_buffer: [max_snapshot_size]u8 = undefined;
+    const after = saveWorld(&world, &after_buffer);
+
+    try expect(world.restore(before));
+    try expect(exports.world_prop_lost(&world, 0, &lost) and !lost);
+    for (hashes) |hash| {
+        world.step(&none, dt);
+        try expect(world.hash() == hash);
+    }
+    try expect(world.restore(before));
+    try expect(world.restore(after));
+    try expect(world.props.places[0] == .lost);
+    try expect(world.hash() == hashes[hashes.len - 1]);
+}
+
 test "a restore refuses a prop past the props or named twice, a car's slot as a prop's, and changes nothing" {
     var world = try World.init(4);
     defer world.deinit();
@@ -1081,7 +1123,7 @@ test "a restore refuses a prop past the props or named twice, a car's slot as a 
     const good = saveWorld(&world, &good_buffer);
     const hash = world.hash();
     const pose_size = pack.packedSize(root.body.State);
-    const slots_size = good.len - 4 - (4 + pose_size); // then the count and one moved prop
+    const slots_size = good.len - 4 - (4 + pose_size) - 4; // then the count and one moved prop, then no lost ones
     const prop_at = 1 + pose_size + pack.packedSize(root.world.Rest); // slot 1's kind byte, after the solid body's pose and rest
     var bytes: [max_snapshot_size]u8 = undefined;
 
@@ -1097,6 +1139,12 @@ test "a restore refuses a prop past the props or named twice, a car's slot as a 
     @memcpy(bytes[0..good.len], good);
     std.mem.writeInt(u32, bytes[slots_size..][0..4], 2, .little); // two moved props, one there
     try expect(!world.restore(bytes[0..good.len]));
+    @memcpy(bytes[0..good.len], good);
+    std.mem.writeInt(u32, bytes[good.len - 4 ..][0..4], 1, .little);
+    std.mem.writeInt(u32, bytes[good.len..][0..4], 2, .little); // the moved prop again, as lost
+    try expect(!world.restore(bytes[0 .. good.len + 4]));
+    std.mem.writeInt(u32, bytes[good.len..][0..4], 3, .little); // lost past the props
+    try expect(!world.restore(bytes[0 .. good.len + 4]));
     try expect(!world.restore(good[0 .. good.len - 1]));
     @memcpy(bytes[0..good.len], good);
     bytes[good.len] = 0;

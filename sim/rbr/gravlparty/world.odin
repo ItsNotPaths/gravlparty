@@ -159,6 +159,7 @@ foreign world_library {
 	world_step :: proc(world: ^World, inputs: [^]Input, count: u32, step: f32) -> bool ---
 	world_get_state :: proc(world: ^World, slot: u32, out: ^State) -> bool ---
 	world_get_prop_state :: proc(world: ^World, index: u32, out: ^State) -> bool ---
+	world_prop_lost :: proc(world: ^World, index: u32, lost: ^bool) -> bool ---
 	world_slot_prop :: proc(world: ^World, slot: u32, index: ^u32) -> bool ---
 	world_cast_for_slot :: proc(world: ^World, slot: u32, from, to: ^[3]f32, out: ^Cast, found: ^bool) -> bool ---
 	world_touches :: proc(world: ^World, slot: u32, body: ^Free_Body, pose: ^State, step: f32, out: [^]Touch, limit: u32, count: ^u32) -> bool ---

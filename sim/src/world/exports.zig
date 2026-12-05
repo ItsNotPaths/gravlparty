@@ -470,7 +470,7 @@ fn settleOf(given: SettleRule) !world_model.Settle {
     }
 }
 
-// where a level prop is and how it moves, asleep or awake
+// where a level prop is and how it moves, asleep or awake; false: a null pointer, a prop past the props or one lost
 pub export fn world_get_prop_state(world: ?*const World, index: u32, out: ?*sim_model.State) bool {
     const target = world orelse return false;
     const result = out orelse return false;
@@ -479,7 +479,17 @@ pub export fn world_get_prop_state(world: ?*const World, index: u32, out: ?*sim_
         .placed => sim_model.toAbi(target.props.placements[index]),
         .asleep => |pose| sim_model.toAbi(pose),
         .awake => |slot| sim_model.toAbi(target.slots[slot].prop.state),
+        .lost => return false,
     };
+    return true;
+}
+
+// whether a level prop fell off the level and is gone; false: a null pointer or a prop past the props
+pub export fn world_prop_lost(world: ?*const World, index: u32, lost: ?*bool) bool {
+    const target = world orelse return false;
+    const result = lost orelse return false;
+    if (index >= target.props.places.len) return false;
+    result.* = target.props.places[index] == .lost;
     return true;
 }
 
