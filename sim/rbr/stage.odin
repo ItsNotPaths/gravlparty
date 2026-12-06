@@ -2,7 +2,7 @@ package sim
 
 import "core:math/linalg"
 
-// (hole stage :tags (physics world) :sev unchecked) route spline, stage clock, stuck sampling and the brake wall point test, ported; walls are not solid: the step reports the car's centre crossing a wall's barrier edge outward or entering a penetration quad (only the practice stages have them), and the host decides; the go comes 15 s after the world starts unless the host sets it; ledger: ledger/stage.txt
+// (hole stage :tags (physics world) :sev unchecked) route spline, stage clock and stuck sampling, ported; the brake walls are bounds quads (triggers.odin); the go comes 15 s after the world starts unless the host sets it; ledger: ledger/stage.txt
 
 // The road's centre line as control points one progress unit apart. A progress is the index of the control point
 // at or behind the car plus the Hermite parameter into the next segment. The level gives at least 2 points.
@@ -198,88 +198,4 @@ sample_stuck :: proc(sampler: ^Stuck_Sampler, clock: Stage_Clock, distance: f32)
 	sampler.last_distance = distance
 	sampler.count = sampler.count + 1 if moved < STUCK_DISTANCE else 0
 	return sampler.count
-}
-
-Brake_Wall_Kind :: enum u8 {
-	Wall,
-	Water, // guess: the original's flag that starts the car's water time
-	Penetration, // no push; the game is only told the car went in
-}
-
-// A slab from an entry edge (corners 0 and 2) to the barrier edge (corners 1 and 3), round 0, 1, 3, 2 clockwise.
-Brake_Wall_Quad :: struct {
-	corners: [4][2]f32,
-	kind:    Brake_Wall_Kind,
-}
-
-Brake_Wall_Penetration :: struct {}
-Brake_Wall_Hit :: union {
-	Brake_Wall_Contact,
-	Brake_Wall_Penetration,
-}
-
-// Seen from above.
-quad_holds :: proc(quad: Brake_Wall_Quad, at: [2]f32) -> bool {
-	corner := quad.corners
-	for edge in ([4][2]int{{0, 1}, {1, 3}, {3, 2}, {2, 0}}) {
-		if linalg.cross(at - corner[edge[0]], corner[edge[1]] - corner[edge[0]]) <= 0 do return false
-	}
-	return true
-}
-
-// Unit, across the barrier edge toward the entry edge.
-barrier_inward :: proc(quad: Brake_Wall_Quad) -> [2]f32 {
-	barrier := quad.corners[3] - quad.corners[1]
-	return linalg.normalize0([2]f32{barrier.y, -barrier.x})
-}
-
-// The first quad the point is inside, seen from above.
-find_brake_wall :: proc(quads: []Brake_Wall_Quad, point: [3]f32) -> Brake_Wall_Hit {
-	at := point.xy
-	for quad in quads {
-		if !quad_holds(quad, at) do continue
-		if quad.kind == .Penetration do return Brake_Wall_Penetration{}
-		corner := quad.corners
-		inward := barrier_inward(quad)
-		distance := linalg.dot(inward, at - corner[1])
-		thickness := linalg.dot(inward, corner[0] - corner[1])
-		return Brake_Wall_Contact {
-			normal = {inward.x, inward.y, 0},
-			distance = distance,
-			depth = 1 - distance / thickness if thickness > 0 else 0,
-			water = quad.kind == .Water,
-		}
-	}
-	return nil
-}
-
-// Departure: the original's walls were solid, braking the car to a stop before the barrier, and a penetration quad
-// only sent a signal. Ours are bounds the step reports; the host decides what follows (a respawn, the end of the
-// stage). The car's centre is what crosses.
-
-// The wall quad whose barrier edge a move crosses outward, seen from above.
-crossed_barrier :: proc(quads: []Brake_Wall_Quad, before, after: [3]f32) -> Maybe(int) {
-	for quad, index in quads {
-		if quad.kind != .Wall do continue
-		inward := barrier_inward(quad)
-		inside_before := linalg.dot(inward, before.xy - quad.corners[1])
-		inside_after := linalg.dot(inward, after.xy - quad.corners[1])
-		if inside_before <= 0 || inside_after > 0 do continue
-		crossing := linalg.lerp(before.xy, after.xy, inside_before / (inside_before - inside_after))
-		barrier := quad.corners[3] - quad.corners[1]
-		along := linalg.dot(crossing - quad.corners[1], barrier)
-		if along >= 0 && along <= linalg.dot(barrier, barrier) do return index
-	}
-	return nil
-}
-
-// The penetration quad a move ends in, when it started in none.
-entered_penetration :: proc(quads: []Brake_Wall_Quad, before, after: [3]f32) -> Maybe(int) {
-	entered: Maybe(int)
-	for quad, index in quads {
-		if quad.kind != .Penetration do continue
-		if quad_holds(quad, before.xy) do return nil
-		if entered == nil && quad_holds(quad, after.xy) do entered = index
-	}
-	return entered
 }

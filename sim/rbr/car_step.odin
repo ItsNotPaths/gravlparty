@@ -23,7 +23,8 @@ Car_State :: struct {
 	dirt:              f32, // 0 to DIRT_MOST, how muddy the paint looks; it only grows
 	recovery:          Recovery_State,
 	progress:          f32, // along the route spline, as nearest_progress counts it
-	in_spectator_area: bool, // at the last step
+	triggers_overlapped: Overlaps, // at the last step
+	bounds_overlapped: Overlaps,
 	ground_distance:   f64, // m the body has moved over the ground, respawns not counted; never reset
 	wheel_distance:    f64, // m the wheels have rolled at the gearbox, wheelspin and all; never reset
 }
@@ -71,7 +72,7 @@ rest_car :: proc(car: Car, damage_mode: Damage_Mode, position: [3]f32, orientati
 
 // One step of the car in the order read from the original: the controls through the start hold, the steering
 // and the control unit; the engine; the drivetrain against the tyres' hold of the last step; each wheel on the
-// ground; then the air, the soft volumes and the body; the world's solve of the hull against the ground and the
+// ground; then the air, the soft triggers and the body; the world's solve of the hull against the ground and the
 // props, whose hits damage the car; the loose parts; then the stage's bounds. The wheels' forces reach the body in the
 // same step.
 step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists: Assists, state: ^Car_State, controls: Controls, step: f32, events: ^Events, car_report: ^Car_Report) {
@@ -87,8 +88,6 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 		read_car(car.drivetrain, tyre, state^, car_report)
 		return
 	}
-	// after any placement, so the move back to the road crosses nothing
-	before := state.body.position
 	held := held_controls(state.recovery, controls)
 	car_report.driven = Drive_Report{held = held}
 	drive, _ := &car_report.driven.?
@@ -144,7 +143,7 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	}
 
 	drive.air_force, drive.air_torque = air_drag(car.drag_area, body^)
-	drive.soft_push, drive.soft_torque = soft_push(level, state, events)
+	drive.soft_push, drive.soft_torque = touch_triggers(level, car.hull, state, events)
 	force += drive.air_force + drive.soft_push
 	torque += drive.air_torque + drive.soft_torque + gyroscopic_torque(car.body, body^)
 	linear, angular := accelerations(car.body, body^, force, torque)
@@ -159,10 +158,9 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	for &mount, part in state.mounts do step_mount(car.mounts[part], &mount, body^, step)
 	touch_hinges(link^, level, car, state, step)
 	throw_torn_parts(link, car, state)
-	update_recovery_timers(&state.recovery, touching, nil, step)
+	update_recovery_timers(&state.recovery, touching, step)
 	if len(level.route_spline) >= 2 do state.progress = nearest_progress(level.route_spline, body.position, state.progress)
-	if quad, crossed := crossed_barrier(level.brake_walls, before, body.position).?; crossed do report(events, Barrier_Crossed{quad})
-	if quad, entered := entered_penetration(level.brake_walls, before, body.position).?; entered do report(events, Penetration_Entered{quad})
+	touch_bounds(level, car.hull, state, events)
 	read_car(car.drivetrain, tyre, state^, car_report)
 }
 

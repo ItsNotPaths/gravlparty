@@ -39,12 +39,13 @@ Level :: struct {
 	body_material: u8, // into materials: what a body with no surface of its own, as a torn part, is to a wheel or a touch
 	route_spline:  []Route_Point, // the road's centre line
 	lines:         Stage_Lines,
-	brake_walls:   []Brake_Wall_Quad,
 	prop_shapes:   []Prop_Shape,
 	prop_bodies:   []Prop_Body,
 	props:         []Level_Prop, // the ones that move; fixed props are part of the ground
-	soft_volumes:  []Soft_Volume,
-	soft_grid:     Box_Grid,
+	triggers:      []Trigger,
+	trigger_grid:  Box_Grid, // of trigger_box
+	bounds:        []Bounds_Quad,
+	bounds_grid:   Box_Grid, // of bounds_box
 }
 
 Sim :: struct {
@@ -62,22 +63,18 @@ Sim :: struct {
 }
 
 // What the host hears from the sim; it decides what follows.
-Barrier_Crossed :: struct {
-	quad: int, // into Level.brake_walls, a wall the car's centre went out past
+Trigger_Entered :: struct {
+	trigger: int, // into Level.triggers, one the car's box began to overlap
 }
-Penetration_Entered :: struct {
-	quad: int, // into Level.brake_walls
-}
-Spectator_Area_Entered :: struct {
-	volume: int, // into Level.soft_volumes
+Bounds_Entered :: struct {
+	quad: int, // into Level.bounds
 }
 Event :: union {
-	Barrier_Crossed,
-	Penetration_Entered,
-	Spectator_Area_Entered,
+	Trigger_Entered,
+	Bounds_Entered,
 }
 
-MOST_EVENTS :: 3 * MOST_STEPS // each step reports at most one of each
+MOST_EVENTS :: 2 * MOST_OVERLAPS * MOST_STEPS
 Events :: struct {
 	list:  [MOST_EVENTS]Event,
 	count: int,
