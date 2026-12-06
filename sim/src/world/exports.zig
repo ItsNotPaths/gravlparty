@@ -507,6 +507,15 @@ pub export fn world_slot_prop(world: ?*const World, slot: u32, index: ?*u32) boo
     return true;
 }
 
+// keeps the lowest count slots for cars: no prop wakes into one; a match's setting, before its first step. false: a
+// null world or more than its slots
+pub export fn world_keep_car_slots(world: ?*World, count: u32) bool {
+    const target = world orelse return false;
+    if (count > target.slots.len) return false;
+    target.car_slots = count;
+    return true;
+}
+
 // whether bodies of two kinds collide (contact.Kind: 0 car, 1 free body, 2 the level, 3 a level prop); a match's setting, before
 // its first step. false: a null world or a kind out of range
 pub export fn world_set_kinds_meet(world: ?*World, first: u32, second: u32, meet: bool) bool {

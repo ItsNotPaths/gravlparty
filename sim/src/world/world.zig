@@ -232,6 +232,7 @@ pub const World = struct {
     prop_hits: []PropHit, // of the last step, a slot against a sleeping prop
     prop_hit_count: usize = 0,
     meets: contact.Meets = .{}, // which kinds collide: the match's setting, not in the snapshot
+    car_slots: usize = 0, // the lowest slots, kept for the match's cars: no prop wakes into one; not in the snapshot
     props: Props = .{},
     room: Room,
 
@@ -489,10 +490,10 @@ pub const World = struct {
         };
     }
 
-    // a sleeping prop into the lowest open slot, falling as the others did this step; false: no slot open, it
-    // stays asleep and a static for this contact
+    // a sleeping prop into the lowest open slot past the cars' kept ones, falling as the others did this step; false:
+    // no slot open, it stays asleep and a static for this contact
     fn wake(world: *World, index: u32, dt: f32) bool {
-        const slot = for (world.slots, 0..) |slot, slot_index| {
+        const slot = for (world.slots[world.car_slots..], world.car_slots..) |slot, slot_index| {
             if (slot == .open) break slot_index;
         } else return false;
         var prop: PropSlot = .{ .index = index, .state = world.sleepingPose(index).?.*, .still = 0 };

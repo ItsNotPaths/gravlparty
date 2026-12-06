@@ -863,6 +863,17 @@ test "a car wakes a sleeping prop into a slot: a light one is shoved along, a he
     }
 }
 
+test "a prop wakes past the slots kept for cars" {
+    var world = try World.init(max_slots);
+    defer world.deinit();
+    try expect(!exports.world_keep_car_slots(&world, max_slots + 1));
+    try expect(exports.world_keep_car_slots(&world, 8));
+    try coastAtProps(&world, &.{propModel(25)}, &.{placeAt(0, 0, -8, post_rest)});
+    const none: [max_slots]sim.Input = @splat(.{});
+    for (0..25) |_| world.step(&none, dt);
+    try expect(propSlot(&world, 0).? == 8);
+}
+
 test "with no slot open a prop stays asleep, a static the car stops at, and the hit is kept" {
     var world = try World.init(1); // the car's
     defer world.deinit();
