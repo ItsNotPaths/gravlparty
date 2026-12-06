@@ -12,11 +12,11 @@ pub fn build(b: *std.Build) void {
     });
     generic(b, mod);
 
-    // static for the Odin demo, shared for Python ctypes
+    // static for the Odin hosts, shared for Python ctypes; not on Windows, where its import library is sim.lib too
     const static = b.addLibrary(.{ .linkage = .static, .name = "sim", .root_module = mod });
     static.bundle_compiler_rt = true;
     b.installArtifact(static);
-    b.installArtifact(b.addLibrary(.{ .linkage = .dynamic, .name = "sim", .root_module = mod }));
+    if (target.result.os.tag != .windows) b.installArtifact(b.addLibrary(.{ .linkage = .dynamic, .name = "sim", .root_module = mod }));
 
     const test_step = b.step("test", "run sim tests");
 

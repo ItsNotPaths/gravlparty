@@ -2,7 +2,11 @@
 // hull meet there. Every call checks its pointers and slots; false: nothing changed.
 package gravlparty
 
-foreign import world_library "../../zig-out/lib/libsim.a"
+when ODIN_OS == .Windows {
+	foreign import world_library "../../zig-out/lib/sim.lib"
+} else {
+	foreign import world_library "../../zig-out/lib/libsim.a"
+}
 
 World :: struct {}
 
