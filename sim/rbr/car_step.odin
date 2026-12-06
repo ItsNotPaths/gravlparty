@@ -154,7 +154,7 @@ step_car_from_solve :: proc(level: Level, link: ^World_Link, seat: int, entry: ^
 		return
 	}
 	take_solved(link^, u32(seat), &state.body)
-	damage_from_world(hits, u32(seat), car^, state, &drive.hits)
+	damage_from_world(hits, u32(seat), car^, state, &drive.hits, &drive.zone_hits)
 	body := &state.body
 	move(body, step)
 	state.ground_distance += f64(linalg.length(body.velocity) * step)

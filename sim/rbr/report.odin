@@ -28,6 +28,7 @@ Drive_Report :: struct {
 	soft_push:     [3]f32, // N, world
 	soft_torque:   [3]f32, // N m, world
 	hits:          Hit_List,
+	zone_hits:     Zone_Hit_List,
 }
 
 Wheel_Report :: struct {
@@ -75,6 +76,27 @@ list_hit :: proc(hits: ^Hit_List, hit: Car_Hit) {
 		hits.missed += 1
 		return
 	}
+	hits.list[hits.count] = hit
+	hits.count += 1
+}
+
+// A hit as damage took it: the zones of the hull it struck, and its impulse before the damage setting. The host's seen
+// damage (dents, cracks, lamps) folds these.
+Zone_Hit :: struct {
+	part_zone: u8,
+	body_zone: u8,
+	impulse:   f32, // N s
+}
+
+MOST_ZONE_HITS :: 3 * MOST_WORLD_HITS // every hit a step's world reads back: on the level, on props, between bodies
+Zone_Hit_List :: struct {
+	list:  [MOST_ZONE_HITS]Zone_Hit,
+	count: int,
+}
+
+// A step never lists more than it reads back; a host calling damage_car past it is refused the rest.
+list_zone_hit :: proc(hits: ^Zone_Hit_List, hit: Zone_Hit) {
+	if hits.count == MOST_ZONE_HITS do return
 	hits.list[hits.count] = hit
 	hits.count += 1
 }

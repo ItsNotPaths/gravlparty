@@ -34,14 +34,7 @@ damage_table :: proc() -> ^sim.Damage_Table {
 	}
 	table[7] = {entries = {0 = {effect = .Starter, threshold = 100}}, entry_count = 1}
 	table[8] = {entries = {0 = {effect = .Gears, threshold = 1000, gain = 0.0001}}, entry_count = 1}
-	table[1] = {
-		reaches = {0 = {zone = 6, weight = 0.5}},
-		reach_count = 1,
-		spreads = {0 = {zone = 2, weight = 0.2}, 1 = {zone = 3, weight = 0.1}},
-		spread_count = 2,
-		dent_scale = 0.0005,
-		fire_share = 1,
-	}
+	table[1] = {reaches = {0 = {zone = 6, weight = 0.5}}, reach_count = 1, fire_share = 1}
 	return table
 }
 
@@ -57,12 +50,11 @@ damage_off_does_nothing :: proc(test: ^testing.T) {
 	table := damage_table()
 	defer free(table)
 	car := sound_car()
-	state := hit_at_setting(table, .Off, &car, 6, 1, 50000)
+	hit_at_setting(table, .Off, &car, 6, 1, 50000)
 	testing.expect_value(test, car, sound_car())
-	testing.expect_value(test, state.dents[1], 0)
 }
 
-// a hit the hull named no zone for, or past the original's 63, sets none of its own parts off and dents nothing
+// a hit the hull named no zone for, or past the original's 63, sets none of its own parts off
 @(test)
 hit_outside_the_zones_does_nothing :: proc(test: ^testing.T) {
 	table := damage_table()
@@ -74,10 +66,8 @@ hit_outside_the_zones_does_nothing :: proc(test: ^testing.T) {
 	table[64] = table[0]
 	for zone in ([?]u8{0, 64}) {
 		car := sound_car()
-		state := hit_at_setting(table, .Full, &car, zone, zone, 50000)
+		hit_at_setting(table, .Full, &car, zone, zone, 50000)
 		testing.expect_value(test, car.drivetrain.brakes, true)
-		testing.expect_value(test, state.dents[zone], 0)
-		testing.expect_value(test, state.dents[2], 0)
 	}
 }
 
@@ -120,17 +110,14 @@ radiator_hole_has_a_most_per_setting :: proc(test: ^testing.T) {
 }
 
 @(test)
-body_zone_reaches_other_parts_and_dents_its_neighbours :: proc(test: ^testing.T) {
+body_zone_reaches_other_parts :: proc(test: ^testing.T) {
 	table := damage_table()
 	defer free(table)
 	car := sound_car()
 	// half of 4900 reaches zone 6: past its radiator threshold, short of its brakes
-	state := hit_at_setting(table, .Full, &car, 0, 1, 4900)
+	hit_at_setting(table, .Full, &car, 0, 1, 4900)
 	testing.expect(test, car.engine.radiator_hole > 0)
 	testing.expect(test, car.drivetrain.brakes)
-	testing.expect_value(test, state.dents[1], 1)
-	testing.expect(test, abs(state.dents[2] - 0.2 * 0.0005 * 4900) < 1e-6)
-	testing.expect(test, abs(state.dents[3] - 0.1 * 0.0005 * 4900) < 1e-6)
 }
 
 @(test)
@@ -170,46 +157,12 @@ unpainted_hit_can_still_set_the_engine_on_fire :: proc(test: ^testing.T) {
 }
 
 @(test)
-engine_fire_puts_the_lamps_out :: proc(test: ^testing.T) {
+engine_fire_kills_the_electrics :: proc(test: ^testing.T) {
 	table := damage_table()
 	defer free(table)
 	car := sound_car()
-	testing.expect(test, !hit_at_setting(table, .Full, &car, 0, 1, 10000).lamps_dead)
-	testing.expect(test, hit_at_setting(table, .Full, &car, 0, 1, 12000).lamps_dead)
-}
-
-// zone 20: the windscreen's left half and the rear window; zone 21: the left headlight
-@(private = "file")
-glass_table :: proc() -> ^sim.Damage_Table {
-	table := new(sim.Damage_Table)
-	table[20] = {
-		entries = {
-			0 = {effect = .Hard_Crack, threshold = 100, target = sim.Window_Crack{.Windscreen, {.Left = true, .Right = false}}},
-			1 = {effect = .Crack, threshold = 10, target = sim.Window_Crack{.Rear, {.Left = true, .Right = true}}},
-		},
-		entry_count = 2,
-	}
-	table[21] = {entries = {0 = {effect = .Lamp_Break, threshold = 50, target = sim.Lamp.Light_Left_Front}}, entry_count = 1}
-	return table
-}
-
-@(test)
-hits_crack_windows_and_break_lamps :: proc(test: ^testing.T) {
-	table := glass_table()
-	defer free(table)
-	car := sound_car()
-	full := hit_at_setting(table, .Full, &car, 20, 0, 1000)
-	testing.expect_value(test, full.cracks[.Windscreen], bit_set[sim.Crack_Half]{.Left})
-	testing.expect_value(test, full.cracks[.Rear], bit_set[sim.Crack_Half]{.Left, .Right})
-	testing.expect_value(test, full.cracks[.Left_Front], bit_set[sim.Crack_Half]{})
-	// the windscreen cracks only to mechanical damage; light damage scales 1000 to 200, still past the rear's 10
-	light := hit_at_setting(table, .Light, &car, 20, 0, 1000)
-	testing.expect_value(test, light.cracks[.Windscreen], bit_set[sim.Crack_Half]{})
-	testing.expect_value(test, light.cracks[.Rear], bit_set[sim.Crack_Half]{.Left, .Right})
-	lamp := hit_at_setting(table, .Full, &car, 21, 0, 100)
-	testing.expect_value(test, lamp.broken_lamps, bit_set[sim.Lamp]{.Light_Left_Front})
-	glancing := hit_at_setting(table, .Full, &car, 21, 0, 40)
-	testing.expect_value(test, glancing.broken_lamps, bit_set[sim.Lamp]{})
+	testing.expect(test, !hit_at_setting(table, .Full, &car, 0, 1, 10000).electrics_dead)
+	testing.expect(test, hit_at_setting(table, .Full, &car, 0, 1, 12000).electrics_dead)
 }
 
 // a hit on a wheel's zone breaks that wheel's half shaft, under light damage too

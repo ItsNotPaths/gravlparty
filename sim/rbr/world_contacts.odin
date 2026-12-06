@@ -316,13 +316,13 @@ settle_rule :: proc(sleep: Maybe(Sleep_Rule)) -> gravlparty.Settle_Rule {
 }
 
 // Each world hit on the seat's car damages it where it struck; a hit between two cars damages each of them.
-damage_from_world :: proc(hits: ^World_Hits, slot: u32, car: Car, state: ^Car_State, listed: ^Hit_List) {
+damage_from_world :: proc(hits: ^World_Hits, slot: u32, car: Car, state: ^Car_State, listed: ^Hit_List, zone_hits: ^Zone_Hit_List) {
 	for struck in hits.level[:hits.level_count] do if struck.slot == slot {
-		hit(car, state, struck.point, struck.impulse)
+		hit(car, state, struck.point, struck.impulse, zone_hits)
 		list_hit(listed, {Struck_Level{}, struck.impulse, struck.speed, struck.point, struck.normal})
 	}
 	for struck in hits.props[:hits.prop_count] do if struck.slot == slot {
-		hit(car, state, struck.point, struck.impulse)
+		hit(car, state, struck.point, struck.impulse, zone_hits)
 		list_hit(listed, {Struck_Prop{struck.prop}, struck.impulse, struck.speed, struck.point, struck.normal})
 	}
 	for struck in hits.pairs[:hits.pair_count] {
@@ -334,7 +334,7 @@ damage_from_world :: proc(hits: ^World_Hits, slot: u32, car: Car, state: ^Car_St
 		} else {
 			continue
 		}
-		hit(car, state, struck.point, struck.impulse)
+		hit(car, state, struck.point, struck.impulse, zone_hits)
 		list_hit(listed, {Struck_Body{other}, struck.impulse, struck.speed, struck.point, struck.normal})
 	}
 }

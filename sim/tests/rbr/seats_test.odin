@@ -44,8 +44,8 @@ a_respawn_order_freezes_only_its_seat :: proc(test: ^testing.T) {
 	testing.expect(test, !first_waits && second_waits)
 }
 
-// Two cars meeting head on: each car's damage hits name the other's slot. (The made-up car has no damage zones, so
-// the hits dent nothing.)
+// Two cars meeting head on: each car's damage hits name the other's slot, and every hit is listed by its zones for the
+// host's seen damage. (The made-up car has no damage zones, so the hits break nothing.)
 @(test)
 a_hit_between_two_cars_reaches_both :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
@@ -60,6 +60,7 @@ a_hit_between_two_cars_reaches_both :: proc(test: ^testing.T) {
 		sim.step(world, {})
 		for index in 0 ..< 2 {
 			drive := seat_of(world, index).report.driven.? or_continue
+			testing.expect_value(test, drive.zone_hits.count, drive.hits.count + drive.hits.missed)
 			for hit in drive.hits.list[:drive.hits.count] {
 				body := hit.struck.(sim.Struck_Body) or_continue
 				testing.expect_value(test, body.slot, u32(1 - index))
