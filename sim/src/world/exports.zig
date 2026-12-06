@@ -400,6 +400,7 @@ pub const PropModel = extern struct {
     body: FreeBody,
     settle: SettleRule,
     ground: bool, // false: the wheels go through it, as RBR's cones and signs
+    loose: bool, // true: out of rollback, pushed by solid bodies and never pushing one, as RBR's cones and signs
 };
 
 // when a woken body sleeps again: after delay s still, under speed m/s and spin rad/s, resting on something nothing
@@ -444,7 +445,7 @@ fn buildProps(props: *world_model.Props, models: []const PropModel, placements: 
     const arena = props.memory.allocator();
     props.models = arena.alloc(world_model.PropModel, models.len) catch return false;
     for (props.models, models) |*model, given| {
-        model.* = .{ .body = copyBody(given.body, arena) catch return false, .settle = settleOf(given.settle) catch return false, .ground = given.ground };
+        model.* = .{ .body = copyBody(given.body, arena) catch return false, .settle = settleOf(given.settle) catch return false, .ground = given.ground, .loose = given.loose };
     }
     props.model_of = arena.alloc(u32, placements.len) catch return false;
     props.placements = arena.alloc(body_model.State, placements.len) catch return false;
@@ -479,6 +480,7 @@ pub export fn world_get_prop_state(world: ?*const World, index: u32, out: ?*sim_
         .placed => sim_model.toAbi(target.props.placements[index]),
         .asleep => |pose| sim_model.toAbi(pose),
         .awake => |slot| sim_model.toAbi(target.slots[slot].prop.state),
+        .loose => |place| sim_model.toAbi(target.loose_props[place].?.state),
         .lost => return false,
     };
     return true;

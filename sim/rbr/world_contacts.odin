@@ -73,13 +73,15 @@ solve_in_world :: proc(link: ^World_Link, car: Car, state: ^Car_State, step: f32
 	damage_from_world(link.world, car, state, hits)
 }
 
-// One world step with the car where it is: the props go on.
+// One world step with the car where it is: the props go on, then the loose ones. A host that rolls back would step
+// the loose ones only on real steps.
 step_world :: proc(link: ^World_Link, body: Body_State, step: f32) {
 	given := world_state(body)
 	inputs: [WORLD_SLOTS]gravlparty.Input // the world's own cars read them; this car is the sim's
 	set := gravlparty.world_set_hosted_state(link.world, CAR_SLOT, &given)
 	stepped := gravlparty.world_step(link.world, &inputs[0], WORLD_SLOTS, step)
-	assert(set && stepped)
+	stepped_loose := gravlparty.world_step_loose(link.world, step)
+	assert(set && stepped && stepped_loose)
 }
 
 // The face under a wheel in the world, from start to end, front side only: the ground with its surfaces, or a prop
@@ -140,7 +142,8 @@ world_surface :: proc(material: Material) -> gravlparty.Level_Surface {
 	return {friction * friction, softness}
 }
 
-// Every moving prop as its own kind, its hull scaled to its placement.
+// Every moving prop as its own kind, its hull scaled to its placement. The ones the wheels go through (cones and
+// signs) are loose: out of rollback, so they never push or damage the car.
 @(private = "file")
 hand_over_props :: proc(world: ^gravlparty.World, level: Level) -> bool {
 	if len(level.props) == 0 do return true
@@ -151,7 +154,7 @@ hand_over_props :: proc(world: ^gravlparty.World, level: Level) -> bool {
 		corners := make([][3]f32, len(points), context.temp_allocator)
 		for point, corner in points do corners[corner] = placed.scale * point
 		prop_body := level.prop_bodies[placed.body]
-		models[index] = {free_body(prop_body.body, corners), settle_rule(prop_body.sleep), !prop_body.wheels_pass}
+		models[index] = {free_body(prop_body.body, corners), settle_rule(prop_body.sleep), !prop_body.wheels_pass, prop_body.wheels_pass}
 		placements[index] = {u32(index), placed.rest.position, axes_of(placed.rest.orientation)}
 	}
 	return gravlparty.world_set_props(world, raw_data(models), u32(len(models)), raw_data(placements), u32(len(placements)))

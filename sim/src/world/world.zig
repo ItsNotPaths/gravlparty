@@ -3,7 +3,8 @@
 // compares hashes. Joins and leaves happen on steps the server has confirmed, so a rollback never crosses one: a
 // restore needs the same slots taken. The world's level is a D3 level; a DR1 car borrows what its materials lack.
 // Free bodies: solid ones take a slot and are in rollback; loose ones are not, and never push a solid one. Level props
-// sleep where they lie, as statics, until a contact wakes one into a slot; the sleep rule hands the slot back.
+// sleep where they lie, as statics, until a contact wakes one into a slot; the sleep rule hands the slot back. A loose
+// prop is a loose body's kind: asleep it is nothing to a solid body, and it wakes into a loose place.
 const std = @import("std");
 const sim_model = @import("../sim.zig");
 const body_model = @import("../shared/body.zig");
@@ -27,8 +28,8 @@ const allocator = sim_model.allocator;
 const Input = sim_model.Input;
 
 pub const max_slot_count = 256; // cars and solid bodies; each world takes its own count, as 16 for D3, 64 for RBR
-// (hole loose-props :tags world :sev missing-system) 16 loose places; RBR's cones and signs run to hundreds a stage: loose props asleep in the level, waking into a place, as the solid ones
 pub const max_loose = 16;
+pub const max_loose_props = 64; // awake at once; RBR's cones and signs run to hundreds a stage
 const gravity = 9.81; // m/s^2
 const contacts_per_body = 16;
 const lost_depth = 50; // m under the track's lowest corner where a falling prop is lost (ours) // a world's solve holds this many per body it can hold, as the 256 of 16 slots
@@ -104,9 +105,10 @@ pub const Free = struct {
     }
 };
 
-// a kind of level prop, its placements share it: its body, when a woken one sleeps again, and whether casts stand on
-// it: not one the wheels go through, as RBR's cones and signs (its VerySoft, read only by the wheel probes)
-pub const PropModel = struct { body: FreeBody, settle: Settle, ground: bool };
+// a kind of level prop, its placements share it: its body, when a woken one sleeps again, whether casts stand on
+// it (not one the wheels go through, as RBR's cones and signs: its VerySoft, read only by the wheel probes), and
+// whether it is loose: out of rollback, pushed by solid bodies and never pushing one
+pub const PropModel = struct { body: FreeBody, settle: Settle, ground: bool, loose: bool };
 
 // RBR's rule: still for delay s, speed under speed m/s and spin under spin rad/s, resting on a body nothing moves.
 // Or never: once woken it keeps its slot
@@ -134,9 +136,10 @@ pub const Settle = union(enum) {
 // moves and is fixed to every other body
 pub const Rest = struct { still: f32 = 0, asleep: bool = false };
 
-// where a level prop is: asleep where the level placed it, asleep at a pose it was moved to, awake in a slot, or
-// lost: fallen off the level, gone. Asleep it has no motion and is a static to every body
-pub const PropPlace = union(enum) { placed, asleep: body_model.State, awake: u32, lost };
+// where a level prop is: asleep where the level placed it, asleep at a pose it was moved to, awake in a slot, awake
+// in a loose place, or lost: fallen off the level, gone. Asleep it has no motion and is a static to every body its
+// kind meets
+pub const PropPlace = union(enum) { placed, asleep: body_model.State, awake: u32, loose: u32, lost };
 
 // a level's props: their kinds, where the level placed each one and where each one is
 pub const Props = struct {
@@ -221,6 +224,7 @@ pub const World = struct {
     level: Level = .{},
     slots: []Slot,
     loose: [max_loose]?Free = @splat(null), // outside the snapshot
+    loose_props: [max_loose_props]?PropSlot = @splat(null), // outside the snapshot
     hits: []solver.Hit, // of the last step, slot to slot
     hit_count: usize = 0,
     level_hits: []LevelHit, // of the last step, one per slot and surface it met
@@ -240,6 +244,9 @@ pub const World = struct {
         sleeper_boxes: [][2]V3, // per prop, its box where it sleeps; kept as it sleeps, set on a restore
         reaches: [][2]V3, // per moving body, the box it can reach in this step
         rested: []bool, // per slot, pushed off the level or a sleeping prop in the last solve
+        loose_rested: [max_loose_props]bool, // per loose prop place, the same in the last loose solve
+        loose_place_of: [max_loose_props]u32, // a loose solve's awake loose prop body: its place
+        trials: [max_loose_props]body_model.State, // sleeping loose props a loose solve may wake, on copies
         copies: []body_model.State,
         before: []body_model.State, // the moving bodies' states before a solve that woke a prop
         claimed: []bool, // per prop, named once in a snapshot being restored
@@ -248,7 +255,7 @@ pub const World = struct {
         scratch: solver.Scratch,
 
         fn init(arena: std.mem.Allocator, slot_count: usize, prop_count: usize) !Room {
-            const moving = slot_count + max_loose + 1;
+            const moving = slot_count + max_loose + 2 * max_loose_props + 1; // the trials move too
             const bodies = moving + prop_count;
             const contacts = moving * contacts_per_body;
             return .{
@@ -258,6 +265,9 @@ pub const World = struct {
                 .sleeper_boxes = try arena.alloc([2]V3, prop_count),
                 .reaches = try arena.alloc([2]V3, moving),
                 .rested = try arena.alloc(bool, slot_count),
+                .loose_rested = @splat(false),
+                .loose_place_of = undefined,
+                .trials = undefined,
                 .copies = try arena.alloc(body_model.State, slot_count),
                 .before = try arena.alloc(body_model.State, slot_count),
                 .claimed = try arena.alloc(bool, prop_count),
@@ -302,6 +312,7 @@ pub const World = struct {
         for (world.slots) |*slot| if (slot.* == .prop) {
             slot.* = .open;
         };
+        world.loose_props = @splat(null);
         world.props.memory.deinit();
         world.props = props;
         world.room = room;
@@ -339,18 +350,29 @@ pub const World = struct {
         return switch (world.props.places[index]) {
             .placed => &world.props.placements[index],
             .asleep => |*pose| pose,
-            .awake, .lost => null,
+            .awake, .loose, .lost => null,
         };
     }
 
-    // after bodies[0..count]: the sleeping props that a moving one of bodies[0..moving] can reach in the next step,
-    // as bodies nothing moves; the new count
-    fn gatherSleepers(world: *World, bodies: []contact.Body, moving: usize, count: usize, dt: f32) usize {
+    // the sleeping props a solid body meets: none loose
+    fn solidSleepingPose(world: *World, index: u32) ?*body_model.State {
+        if (world.propModel(index).loose) return null;
+        return world.sleepingPose(index);
+    }
+
+    pub const Sleepers = enum { solid, all }; // which sleeping props a gather takes: the solid ones, or loose ones too
+
+    // after bodies[0..count]: the sleeping props of which that a moving one of bodies[0..moving] can reach in the
+    // next step, as bodies nothing moves; the new count
+    fn gatherSleepers(world: *World, bodies: []contact.Body, moving: usize, count: usize, which: Sleepers, dt: f32) usize {
         const reaches = world.room.reaches[0..moving];
         for (reaches, bodies[0..moving]) |*reach, body| reach.* = contact.reachBox(body, dt);
         var next = count;
         for (world.room.sleeper_boxes, 0..) |box, index| {
-            const pose = world.sleepingPose(@intCast(index)) orelse continue;
+            const pose = switch (which) {
+                .solid => world.solidSleepingPose(@intCast(index)),
+                .all => world.sleepingPose(@intCast(index)),
+            } orelse continue;
             for (reaches) |reach| {
                 if (!contact.overlaps(reach, box)) continue;
                 const model = world.propModel(@intCast(index));
@@ -388,7 +410,7 @@ pub const World = struct {
             if (!contact.overlaps(reach, box)) continue;
             const pose = world.sleepingPose(@intCast(index)) orelse continue;
             const model = world.propModel(@intCast(index));
-            if (!model.ground) continue;
+            if (!model.ground or model.loose) continue;
             const face = cast_model.throughBody(.of(model.body.rigid(), model.body.hull, pose, .prop), from, ray) orelse continue;
             if (best != null and face.fraction >= best.?.fraction) continue;
             best = .{ .fraction = face.fraction, .point = from + ray * vec.splat(face.fraction), .normal = face.normal, .velocity = vec.splat(0), .on = .{ .prop = @intCast(index) } };
@@ -412,7 +434,7 @@ pub const World = struct {
             count += 1;
         }
         const moving = count;
-        count = world.gatherSleepers(bodies, 1, count, dt);
+        count = world.gatherSleepers(bodies, 1, count, .solid, dt);
         const found = world.room.found;
         var level_count: usize = 0;
         if (world.level.track) |*track| {
@@ -656,11 +678,47 @@ pub const World = struct {
         };
     }
 
-    // once a real step, after step: the loose bodies against the level, each other and the solid ones
+    // once a real step, after step: the loose bodies and loose props against the level, each other and the solid
+    // ones; then the still loose props sleep and the fallen ones are lost
     pub fn stepLoose(world: *World, dt: f32) void {
         for (&world.loose) |*place| if (place.*) |*free| free.fall(dt);
+        for (&world.loose_props) |*place| if (place.*) |*prop| prop.fall(dt);
         world.collideLoose(dt);
         for (&world.loose) |*place| if (place.*) |*free| free.move(dt);
+        for (&world.loose_props, 0..) |*place, place_index| if (place.*) |*prop| {
+            prop.move(dt);
+            if (world.fellOff(prop.state)) {
+                world.props.places[prop.index] = .lost;
+                place.* = null;
+            } else world.settleLoose(place_index, dt);
+        };
+    }
+
+    // a sleeping loose prop into the lowest open loose place, at its state after the push; false: none open
+    fn wakeLoose(world: *World, index: u32, state: body_model.State) bool {
+        const place = for (world.loose_props, 0..) |place, place_index| {
+            if (place == null) break place_index;
+        } else return false;
+        world.loose_props[place] = .{ .index = index, .state = state, .still = 0 };
+        world.props.places[index] = .{ .loose = @intCast(place) };
+        return true;
+    }
+
+    // as settle, for a loose prop in its place
+    fn settleLoose(world: *World, place: usize, dt: f32) void {
+        const prop = &world.loose_props[place].?;
+        const rule = switch (world.propModel(prop.index).settle) {
+            .never => return,
+            .after => |rule| rule,
+        };
+        prop.still = if (Settle.slow(rule, prop.state) and world.room.loose_rested[place]) prop.still + dt else 0;
+        if (prop.still <= rule.delay) return;
+        var pose = prop.state;
+        pose.velocity = @splat(0);
+        pose.angular_velocity = @splat(0);
+        world.props.places[prop.index] = .{ .asleep = pose };
+        world.boxSleeper(prop.index);
+        world.loose_props[place] = null;
     }
 
     // the slots' bodies against the level, each other and the sleeping props they reach, in one solve. A sleeping
@@ -682,7 +740,7 @@ pub const World = struct {
                 count += 1;
             }
             moving = count;
-            count = world.gatherSleepers(bodies, moving, count, dt);
+            count = world.gatherSleepers(bodies, moving, count, .solid, dt);
             bodies[count] = world.level.body();
             const pairs = collideAll(&world.level, world.meets, bodies[0 .. count + 1], @intCast(count), world.room.found, dt);
             hits = solver.solve(bodies[0 .. count + 1], pairs, dt, world.room.scratch, world.room.hits);
@@ -725,8 +783,11 @@ pub const World = struct {
         }
     }
 
-    // the loose bodies against the level, each other and the solid ones, in one solve. The solid ones are fixed
-    // copies: no push reaches them, and nothing here can change their states. Their hits are not kept
+    // the loose bodies and awake loose props against the level, each other, the solid ones and the sleeping props, in
+    // one solve. The solid ones are fixed copies: no push reaches them, and nothing here can change their states. The
+    // sleeping loose props any of them can reach join on copies of their poses, as many as loose places are open, by
+    // index; one the solve pushed harder than its sleep speed wakes into a place, the others stay where they lie.
+    // The hits are not kept
     fn collideLoose(world: *World, dt: f32) void {
         const bodies = world.room.bodies;
         const copies = world.room.copies;
@@ -735,8 +796,14 @@ pub const World = struct {
             bodies[count] = free.contactBody();
             count += 1;
         };
+        const free_count = count;
+        for (&world.loose_props, 0..) |*place, place_index| if (place.*) |*prop| {
+            const model = world.propModel(prop.index);
+            bodies[count] = .of(model.body.rigid(), model.body.hull, &prop.state, .prop);
+            world.room.loose_place_of[count - free_count] = @intCast(place_index);
+            count += 1;
+        };
         const loose_count = count;
-        if (loose_count == 0) return;
         for (world.slots) |*slot| {
             var solid = world.pairBody(slot) orelse continue;
             const copy = &copies[count - loose_count];
@@ -745,10 +812,36 @@ pub const World = struct {
             bodies[count] = solid.fixed();
             count += 1;
         }
-        count = world.gatherSleepers(bodies, loose_count, count, dt);
+        const moving = count;
+        if (moving == 0) return;
+        count = world.gatherSleepers(bodies, moving, count, .all, dt);
+        var open: usize = 0;
+        for (world.loose_props) |place| open += @intFromBool(place == null);
+        var trial_count: usize = 0;
+        for (bodies[moving..count], moving..) |*body, body_index| {
+            if (trial_count == open) break;
+            const index = world.room.sleeper_of[body_index - moving];
+            const model = world.propModel(index);
+            if (!model.loose) continue;
+            world.room.trials[trial_count] = body.state.*;
+            body.* = .of(model.body.rigid(), model.body.hull, &world.room.trials[trial_count], .prop);
+            trial_count += 1;
+        }
+        if (loose_count == 0 and trial_count == 0) return;
         bodies[count] = world.level.body();
         const pairs = collideAll(&world.level, world.meets, bodies[0 .. count + 1], @intCast(count), world.room.found, dt);
-        _ = solver.solve(bodies[0 .. count + 1], pairs, dt, world.room.scratch, world.room.hits);
+        const hits = solver.solve(bodies[0 .. count + 1], pairs, dt, world.room.scratch, world.room.hits);
+        @memset(&world.room.loose_rested, false);
+        for (hits) |hit| {
+            // a loose prop resting on the level or a sleeping prop
+            if (hit.first >= free_count and hit.first < loose_count and hit.second >= moving) world.room.loose_rested[world.room.loose_place_of[hit.first - free_count]] = true;
+            for ([2]u32{ hit.first, hit.second }) |side| {
+                if (side < moving or side >= count) continue;
+                const index = world.room.sleeper_of[side - moving];
+                if (world.props.places[index] == .loose or !world.propModel(index).loose) continue;
+                if (world.wakes(index, hit.impulse)) _ = world.wakeLoose(index, bodies[side].state.*);
+            }
+        }
     }
 
     pub fn snapshotSize(world: *const World) u32 {
@@ -765,24 +858,29 @@ pub const World = struct {
         for (world.slots) |*slot| save(slot, &cursor);
         var count = world.movedCount();
         pack.move(&count, &cursor, .save);
-        for (world.props.places, 0..) |*place, index| switch (place.*) {
-            .placed, .awake, .lost => {},
+        for (world.props.places, 0..) |*place, index| if (world.inRollback(@intCast(index))) switch (place.*) {
+            .placed, .awake, .loose, .lost => {},
             .asleep => |*pose| saveMoved(@intCast(index), pose, &cursor),
         };
         count = world.lostCount();
         pack.move(&count, &cursor, .save);
-        for (world.props.places, 0..) |place, index| if (place == .lost) saveLost(@intCast(index), &cursor);
+        for (world.props.places, 0..) |place, index| if (place == .lost and world.inRollback(@intCast(index))) saveLost(@intCast(index), &cursor);
+    }
+
+    // a solid prop's place is in the snapshot; a loose one's never
+    fn inRollback(world: *const World, index: u32) bool {
+        return !world.propModel(index).loose;
     }
 
     fn movedCount(world: *const World) u32 {
         var count: u32 = 0;
-        for (world.props.places) |place| count += @intFromBool(place == .asleep);
+        for (world.props.places, 0..) |place, index| count += @intFromBool(place == .asleep and world.inRollback(@intCast(index)));
         return count;
     }
 
     fn lostCount(world: *const World) u32 {
         var count: u32 = 0;
-        for (world.props.places) |place| count += @intFromBool(place == .lost);
+        for (world.props.places, 0..) |place, index| count += @intFromBool(place == .lost and world.inRollback(@intCast(index)));
         return count;
     }
 
@@ -819,7 +917,9 @@ pub const World = struct {
     pub fn restore(world: *World, source: []const u8) bool {
         if (!world.restorable(source)) return false;
         var cursor = source.ptr;
-        @memset(world.props.places, .placed);
+        for (world.props.places, 0..) |*place, index| if (world.inRollback(@intCast(index))) {
+            place.* = .placed;
+        };
         for (world.slots, 0..) |*slot, slot_index| {
             const kind = std.enums.fromInt(Kind, cursor[0]).?; // restorable checked it
             cursor += 1;
@@ -915,9 +1015,9 @@ pub const World = struct {
         return true;
     }
 
-    // a prop a snapshot names: false when past the props or named before
+    // a prop a snapshot names: false when past the props, loose or named before
     fn claim(world: *World, index: u32) bool {
-        if (index >= world.props.places.len or world.room.claimed[index]) return false;
+        if (index >= world.props.places.len or world.room.claimed[index] or !world.inRollback(index)) return false;
         world.room.claimed[index] = true;
         return true;
     }
@@ -935,8 +1035,8 @@ pub const World = struct {
         var cursor: [*]u8 = &bytes;
         pack.move(&count, &cursor, .save);
         hasher.update(bytes[0..4]);
-        for (world.props.places, 0..) |*place, index| switch (place.*) {
-            .placed, .awake, .lost => {},
+        for (world.props.places, 0..) |*place, index| if (world.inRollback(@intCast(index))) switch (place.*) {
+            .placed, .awake, .loose, .lost => {},
             .asleep => |*pose| {
                 cursor = &bytes;
                 saveMoved(@intCast(index), pose, &cursor);
@@ -947,7 +1047,7 @@ pub const World = struct {
         cursor = &bytes;
         pack.move(&count, &cursor, .save);
         hasher.update(bytes[0..4]);
-        for (world.props.places, 0..) |place, index| if (place == .lost) {
+        for (world.props.places, 0..) |place, index| if (place == .lost and world.inRollback(@intCast(index))) {
             cursor = &bytes;
             saveLost(@intCast(index), &cursor);
             hasher.update(bytes[0..lost_size]);

@@ -70,6 +70,7 @@ Prop_Model :: struct {
 	body:   Free_Body,
 	settle: Settle_Rule,
 	ground: bool, // false: the wheels go through it
+	loose:  bool, // out of rollback: pushed by the car, never pushing it, never damaging it
 }
 
 Prop_Placement :: struct {
@@ -157,6 +158,7 @@ foreign world_library {
 	world_add_hosted_car :: proc(world: ^World, slot: u32, body: ^Free_Body, pose: ^State) -> bool ---
 	world_set_hosted_state :: proc(world: ^World, slot: u32, state: ^State) -> bool ---
 	world_step :: proc(world: ^World, inputs: [^]Input, count: u32, step: f32) -> bool ---
+	world_step_loose :: proc(world: ^World, step: f32) -> bool ---
 	world_get_state :: proc(world: ^World, slot: u32, out: ^State) -> bool ---
 	world_get_prop_state :: proc(world: ^World, index: u32, out: ^State) -> bool ---
 	world_prop_lost :: proc(world: ^World, index: u32, lost: ^bool) -> bool ---

@@ -51,6 +51,32 @@ the_car_knocks_light_props_away_and_is_stopped_by_heavy_ones :: proc(test: ^test
 	testing.expectf(test, heavy_speed < 4, "heavy: car %.2f m/s, prop moved %.2f m", heavy_speed, heavy_moved)
 }
 
+// A cone is loose: the car knocks it away as if it were not there, and it neither slows nor damages the car.
+@(test)
+a_cone_never_touches_the_car :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	speed_past :: proc(test: ^testing.T, place: [3]f32) -> (speed: f32, moved: f32, struck: int) {
+		level := cube_level(test, place)
+		level.prop_bodies[0].wheels_pass = true
+		world := made_up_sim(test, level, {0, 0, 0.6})
+		defer sim.end_world(world.world, context.temp_allocator)
+		world.car_state.recovery.phase = sim.Driving{}
+		events: sim.Events
+		for _ in 0 ..< 150 do sim.step_once(world, {}, &events)
+		world.car_state.body.velocity = {0, -10, 0}
+		for _ in 0 ..< 150 {
+			sim.step_once(world, {}, &events)
+			struck += world.report.driven.?.hits.count
+		}
+		return world.car_state.body.velocity.y, linalg.distance(sim.prop_pose(world.world, 0).position, place), struck
+	}
+	speed, moved, struck := speed_past(test, {0, -6, 0.5})
+	clear_speed, _, clear_struck := speed_past(test, {30, -6, 0.5}) // off the car's line
+	testing.expectf(test, speed == clear_speed, "%v m/s past the cone, %v m/s past none", speed, clear_speed)
+	testing.expectf(test, moved > 2, "the cone moved %.2f m", moved)
+	testing.expect_value(test, struck, clear_struck)
+}
+
 // A prop too heavy to wake still struck the car: the hit lists it.
 @(test)
 a_prop_that_stays_asleep_is_a_hit_on_the_car :: proc(test: ^testing.T) {

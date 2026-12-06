@@ -812,7 +812,7 @@ const post_rest = 0.65; // m, its centre on the track: half its core, its margin
 fn propModel(mass: f32) exports.PropModel {
     const inertia = @Vector(3, f32){ 0.36 + 1.44, 0.36 + 1.44, 0.36 + 0.36 } * @as(@Vector(3, f32), @splat(mass / 12));
     const body: exports.FreeBody = .{ .mass = mass, .inertia = inertia, .margin = 0.03, .friction = 0.6, .softness = 1000, .pieces = &post_pieces, .piece_count = 1 };
-    return .{ .body = body, .settle = .{ .settle = @intFromEnum(exports.Settle.after), .delay = 0.5, .speed = 0.1, .spin = 0.1 }, .ground = true };
+    return .{ .body = body, .settle = .{ .settle = @intFromEnum(exports.Settle.after), .delay = 0.5, .speed = 0.1, .spin = 0.1 }, .ground = true, .loose = false };
 }
 
 fn placeAt(model: u32, x: f32, y: f32, z: f32) exports.PropPlacement {
@@ -822,7 +822,7 @@ fn placeAt(model: u32, x: f32, y: f32, z: f32) exports.PropPlacement {
 // the slot the prop is awake in
 fn propSlot(world: *const World, index: u32) ?u32 {
     return switch (world.props.places[index]) {
-        .placed, .asleep, .lost => null,
+        .placed, .asleep, .loose, .lost => null,
         .awake => |slot| slot,
     };
 }
@@ -1105,6 +1105,75 @@ test "a prop knocked off the level falls, is lost and hands its slot back; a rol
     try expect(world.restore(after));
     try expect(world.props.places[0] == .lost);
     try expect(world.hash() == hashes[hashes.len - 1]);
+}
+
+// a 25 kg post, loose: the wheels go through it, and a car pushes it and is never pushed by it
+fn looseModel() exports.PropModel {
+    var model = propModel(25);
+    model.ground = false;
+    model.loose = true;
+    return model;
+}
+
+test "a loose prop is nothing to a car: the car shoves it off, the car and the snapshot as in a world without it" {
+    var world = try World.init(max_slots);
+    defer world.deinit();
+    var without = try World.init(max_slots);
+    defer without.deinit();
+    try coastAtProps(&world, &.{looseModel()}, &.{placeAt(0, 0, -8, post_rest)});
+    try coastAtProps(&without, &.{looseModel()}, &.{placeAt(0, 40, -8, post_rest)}); // far off the car's line
+    const none: [max_slots]sim.Input = @splat(.{});
+    var before_buffer: [max_snapshot_size]u8 = undefined;
+    const before = saveWorld(&world, &before_buffer);
+    var woke = false;
+    for (0..150) |_| {
+        world.step(&none, dt);
+        world.stepLoose(dt);
+        without.step(&none, dt);
+        without.stepLoose(dt);
+        try expect(world.hash() == without.hash());
+        try expect(world.hit_count == 0 and world.prop_hit_count == 0);
+        woke = woke or world.props.places[0] == .loose;
+    }
+    try expect(woke);
+    try expect(propSlot(&world, 0) == null); // never in a slot
+    var state: sim.State = undefined;
+    try expect(exports.world_get_prop_state(&world, 0, &state));
+    try expect(state.position[1] < -10);
+    const after = world.props.places[0];
+    try expect(world.restore(before));
+    try expect(std.meta.eql(world.props.places[0], after)); // a restore leaves it as it is
+}
+
+test "a woken loose prop sleeps again where it stopped, handing its place back" {
+    var world = try World.init(max_slots);
+    defer world.deinit();
+    try world.level.setTrack(try level());
+    try expect(exports.world_set_props(&world, &[_]exports.PropModel{looseModel()}, 1, &[_]exports.PropPlacement{placeAt(0, 0, -2.5, post_rest)}, 1));
+    var sliding = boxAt(0, 0, box_rest);
+    sliding.velocity[1] = -6;
+    try expect(exports.world_add_body(&world, 0, &box, &sliding)); // knocks it on, and slides on itself
+    const none: [max_slots]sim.Input = @splat(.{});
+    var woke = false;
+    for (0..150) |_| {
+        world.step(&none, dt);
+        world.stepLoose(dt);
+        woke = woke or world.props.places[0] == .loose;
+    }
+    try expect(woke);
+    try expect(world.props.places[0] == .asleep);
+    for (world.loose_props) |place| try expect(place == null);
+    try expect(world.props.places[0].asleep.position[1] < -3);
+}
+
+test "a loose prop is never ground, not even one made to be" {
+    var world = try World.init(max_slots);
+    defer world.deinit();
+    var model = looseModel();
+    model.ground = true;
+    try world.level.setTrack(try level());
+    try expect(exports.world_set_props(&world, &[_]exports.PropModel{model}, 1, &[_]exports.PropPlacement{placeAt(0, 0, -2.5, post_rest)}, 1));
+    try expect((try castDown(&world, 0, -2.5)).on == @intFromEnum(exports.CastOn.level));
 }
 
 test "a restore refuses a prop past the props or named twice, a car's slot as a prop's, and changes nothing" {
