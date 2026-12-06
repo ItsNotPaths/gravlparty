@@ -184,6 +184,7 @@ Wheel_Contact :: struct {
 	velocity:   [3]f32, // m/s, of the contact point against the ground
 	hub_height: f32, // m from the hub to the soil's top along the search
 	ground:     Ground,
+	surface:    u8, // into Level.materials: the hit's first surface, which the host's tyre noise follows
 }
 
 // What the car hands each wheel this step.

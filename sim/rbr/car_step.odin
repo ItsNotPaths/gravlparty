@@ -199,5 +199,6 @@ wheel_contact :: proc(level: Level, link: World_Link, slot: u32, tyre: Tyre, bod
 		velocity = linalg.quaternion_mul_vector3(to_car, point_velocity(body, point) - ground_velocity),
 		hub_height = max(hit.fraction * GROUND_SEARCH_REACH - soil, tyre.rim_floor), // along the search, as the original
 		ground = blend_ground(tyre, wear, surface_a, surface_b, hit.blend),
+		surface = hit.surfaces[0],
 	}
 }
