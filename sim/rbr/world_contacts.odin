@@ -9,14 +9,13 @@ import "gravlparty"
 // (hole car-hull :tags (physics vehicle) :sev missing-system :needs (car-step)) the body's hull in the world, one convex piece; each hit damages the car at the hull's zones there. The part hulls (doors, bonnet, exhaust, bumpers, wing) come with the parts and meet the world once torn off
 
 // The stage in gravlparty's world: the ground with the fixed props as triangles, the moving props asleep where placed,
-// and the car in a slot of its own that this sim steps.
+// and each seated car in its seat's slot, stepped by this sim.
 World_Link :: struct {
 	world:     ^gravlparty.World,
 	ground_of: []int, // per triangle the world holds, into Level.ground; one with no area stays out
 }
 
-WORLD_SLOTS :: 64 // the car and the props awake at once
-CAR_SLOT :: 0
+WORLD_SLOTS :: 64 // the cars' seats first, then the props awake and the parts torn off
 MOST_WORLD_HITS :: 256 // read back a step; the rest do no damage
 // (hole world-hull-values :tags (physics world) :sev tune :needs (car-hull)) the hulls' margin and softness in the world are gravlparty's made-up hatch's, not RBR's. Every hull takes friction 1 and every surface its slow hit friction squared (the original rose to the fast one with closing speed: departure, see world_surface), so a hull meets the surface's slow friction (the world's is the geometric mean of the two sides'); the car against a prop meets 1, not the prop's material. A surface that gives (brush) is a soft surface of its stiffness over a step, with no force limit. Every hull's crush speed is one value, tuned on the Xsara
 WORLD_HULL_MARGIN :: 0.03 // m
@@ -26,18 +25,46 @@ WORLD_HULL_FRICTION :: 1.0
 // wall rather than pinning a corner (departure: the original's rose with closing speed). Tuned on the 45 degree crash
 WORLD_HULL_CRUSH_SPEED :: 5.0 // m/s
 
-// The level's ground, props and the car at its state, in a new world; false, and nothing kept, when the world refuses
-// them.
-start_world :: proc(car: Car, level: Level, state: Body_State, allocator := context.allocator) -> (link: World_Link, started: bool) {
+// The level in a new world with every seat empty; false, and nothing kept, when the world refuses it.
+start_sim :: proc(sim: ^Sim, level: Level, allocator := context.allocator) -> bool {
 	world := gravlparty.world_create(WORLD_SLOTS)
-	if world == nil do return
-	link = {world, make([]int, len(level.ground), allocator)}
-	if hand_over_ground(&link, level) && hand_over_props(world, level) && add_car(world, car, state) do return link, true
-	gravlparty.world_destroy(world)
-	delete(link.ground_of, allocator)
-	return {}, false
+	if world == nil do return false
+	link := World_Link{world, make([]int, len(level.ground), allocator)}
+	if gravlparty.world_keep_car_slots(world, MOST_CARS) && hand_over_ground(&link, level) && hand_over_props(world, level) {
+		sim^ = {level = level, world = link}
+		return true
+	}
+	end_world(link, allocator)
+	return false
 }
 
+end_sim :: proc(sim: ^Sim, allocator := context.allocator) {
+	end_world(sim.world, allocator)
+	sim.world = {}
+	sim.seats = {}
+}
+
+// A car into an empty seat, standing as state; false, and nothing changed, when the seat is taken or the world refuses
+// it. Only between steps, on a step every peer has.
+join :: proc(sim: ^Sim, seat: int, car: Car, tyre: Tyre, assists: Assists, state: Car_State) -> bool {
+	if seat < 0 || seat >= MOST_CARS || sim.seats[seat] != nil do return false
+	body := free_body(car.body, car.hull.points)
+	pose := world_state(state.body)
+	if !gravlparty.world_add_hosted_car(sim.world.world, u32(seat), &body, &pose) do return false
+	sim.seats[seat] = Car_Seat{car = car, tyre = tyre, assists = assists, state = state}
+	return true
+}
+
+// The car out of its seat; the parts it threw stay in the world. false: the seat was empty. Only between steps.
+leave :: proc(sim: ^Sim, seat: int) -> bool {
+	if seat < 0 || seat >= MOST_CARS || sim.seats[seat] == nil do return false
+	removed := gravlparty.world_remove(sim.world.world, u32(seat))
+	assert(removed)
+	sim.seats[seat] = nil
+	return true
+}
+
+@(private = "file")
 end_world :: proc(link: World_Link, allocator := context.allocator) {
 	gravlparty.world_destroy(link.world)
 	delete(link.ground_of, allocator)
@@ -59,37 +86,57 @@ prop_pose :: proc(link: World_Link, prop: int) -> Body_Pose {
 	return {state.position, orientation_of(state.axes)}
 }
 
-// The car's step in the world, between its new velocity and its move: the world solves its contacts with the ground
-// and the props, and steps the props; each hit damages the car where it struck.
-solve_in_world :: proc(link: ^World_Link, car: Car, state: ^Car_State, step: f32, hits: ^Hit_List) {
-	step_world(link, state.body, step)
-	solved: gravlparty.State
-	read := gravlparty.world_get_state(link.world, CAR_SLOT, &solved)
-	assert(read)
-	state.body.position = solved.position
-	state.body.orientation = orientation_of(solved.axes)
-	state.body.velocity = solved.velocity
-	state.body.angular_velocity = solved.angular_velocity
-	damage_from_world(link.world, car, state, hits)
-}
-
-// One world step with the car where it is: the props go on, then the loose ones. A host that rolls back would step
-// the loose ones only on real steps.
-step_world :: proc(link: ^World_Link, body: Body_State, step: f32) {
-	given := world_state(body)
-	inputs: [WORLD_SLOTS]gravlparty.Input // the world's own cars read them; this car is the sim's
-	set := gravlparty.world_set_hosted_state(link.world, CAR_SLOT, &given)
+// One world step with every seated car where its own step left it: the solve of the cars, the ground and the props,
+// then the loose bodies. A host that rolls back would step the loose ones only on real steps.
+solve_world :: proc(link: ^World_Link, seats: ^[MOST_CARS]Maybe(Car_Seat), step: f32) {
+	for &held, seat in seats {
+		entry, joined := &held.?
+		if !joined do continue
+		given := world_state(entry.state.body)
+		set := gravlparty.world_set_hosted_state(link.world, u32(seat), &given)
+		assert(set)
+	}
+	inputs: [WORLD_SLOTS]gravlparty.Input // the world's own cars read them; these cars are the sim's
 	stepped := gravlparty.world_step(link.world, &inputs[0], WORLD_SLOTS, step)
 	stepped_loose := gravlparty.world_step_loose(link.world, step)
-	assert(set && stepped && stepped_loose)
+	assert(stepped && stepped_loose)
+}
+
+// A seat's car as the world solved it.
+take_solved :: proc(link: World_Link, slot: u32, body: ^Body_State) {
+	solved: gravlparty.State
+	read := gravlparty.world_get_state(link.world, slot, &solved)
+	assert(read)
+	body.position = solved.position
+	body.orientation = orientation_of(solved.axes)
+	body.velocity = solved.velocity
+	body.angular_velocity = solved.angular_velocity
+}
+
+// The last world step's hits, read once for every seat.
+World_Hits :: struct {
+	level:       [MOST_WORLD_HITS]gravlparty.Level_Hit,
+	level_count: u32,
+	props:       [MOST_WORLD_HITS]gravlparty.Prop_Hit,
+	prop_count:  u32,
+	pairs:       [MOST_WORLD_HITS]gravlparty.Hit,
+	pair_count:  u32,
+}
+
+read_world_hits :: proc(link: World_Link) -> (hits: World_Hits) {
+	read := gravlparty.world_level_hits(link.world, &hits.level[0], MOST_WORLD_HITS, &hits.level_count)
+	read_props := gravlparty.world_prop_hits(link.world, &hits.props[0], MOST_WORLD_HITS, &hits.prop_count)
+	read_pairs := gravlparty.world_hits(link.world, &hits.pairs[0], MOST_WORLD_HITS, &hits.pair_count)
+	assert(read && read_props && read_pairs)
+	return
 }
 
 // The face under a wheel in the world, from start to end, front side only: the ground with its surfaces, or a prop
 // with its material; and how fast the face moves.
-world_cast :: proc(level: Level, link: World_Link, start, end: [3]f32) -> (nearest: Ground_Cast, velocity: [3]f32, found: bool) {
+world_cast :: proc(level: Level, link: World_Link, slot: u32, start, end: [3]f32) -> (nearest: Ground_Cast, velocity: [3]f32, found: bool) {
 	from, to := start, end
 	face: gravlparty.Cast
-	cast_ok := gravlparty.world_cast_for_slot(link.world, CAR_SLOT, &from, &to, &face, &found)
+	cast_ok := gravlparty.world_cast_for_slot(link.world, slot, &from, &to, &face, &found)
 	assert(cast_ok)
 	if !found do return
 	surfaces, blend := face_surfaces(level, link, face.on, face.index, face.point)
@@ -161,14 +208,6 @@ hand_over_props :: proc(world: ^gravlparty.World, level: Level) -> bool {
 }
 
 @(private = "file")
-add_car :: proc(world: ^gravlparty.World, car: Car, state: Body_State) -> bool {
-	corners := car.hull.points
-	body := free_body(car.body, corners)
-	pose := world_state(state)
-	return gravlparty.world_add_hosted_car(world, CAR_SLOT, &body, &pose)
-}
-
-@(private = "file")
 free_body :: proc(body: Body, corners: [][3]f32) -> gravlparty.Free_Body {
 	inertia := [3]f32{1 / body.inverse_inertia[0, 0], 1 / body.inverse_inertia[1, 1], 1 / body.inverse_inertia[2, 2]}
 	return free_body_of(1 / body.inverse_mass, inertia, corners)
@@ -206,7 +245,7 @@ MOST_PART_TOUCHES :: 32 // a step, per part; the rest are not felt
 
 // Each swinging part meets the world where it hangs on the car: the ground, the props and the other bodies, never
 // its own car; its hinge takes each touch.
-touch_hinges :: proc(link: World_Link, level: Level, car: Car, state: ^Car_State, step: f32) {
+touch_hinges :: proc(link: World_Link, level: Level, slot: u32, car: Car, state: ^Car_State, step: f32) {
 	body := state.body
 	for hinge, part in car.hinges {
 		swing := &state.hinges[part]
@@ -225,7 +264,7 @@ touch_hinges :: proc(link: World_Link, level: Level, car: Car, state: ^Car_State
 		part_body := free_body_of(hinge.mass, 1, hinge.hull.points)
 		touches: [MOST_PART_TOUCHES]gravlparty.Touch
 		count: u32
-		found := gravlparty.world_touches(link.world, CAR_SLOT, &part_body, &pose, step, &touches[0], MOST_PART_TOUCHES, &count)
+		found := gravlparty.world_touches(link.world, slot, &part_body, &pose, step, &touches[0], MOST_PART_TOUCHES, &count)
 		assert(found)
 		for touch in touches[:count] {
 			bounce, solid := touch_bounce(level, link, touch)
@@ -262,7 +301,7 @@ throw_part :: proc(world: ^gravlparty.World, car: Body_State, part: gravlparty.F
 	body := part
 	rule := settle_rule(sleep)
 	unused: gravlparty.State
-	for slot in u32(CAR_SLOT + 1) ..< WORLD_SLOTS {
+	for slot in u32(MOST_CARS) ..< WORLD_SLOTS {
 		if gravlparty.world_get_state(world, slot, &unused) do continue
 		return slot if gravlparty.world_add_settling_body(world, slot, &body, &pose, &rule) else nil
 	}
@@ -276,36 +315,28 @@ settle_rule :: proc(sleep: Maybe(Sleep_Rule)) -> gravlparty.Settle_Rule {
 	return {.After, rule.delay, rule.speed, rule.angular_speed}
 }
 
-@(private = "file")
-damage_from_world :: proc(world: ^gravlparty.World, car: Car, state: ^Car_State, hits: ^Hit_List) {
-	level_hits: [MOST_WORLD_HITS]gravlparty.Level_Hit
-	count: u32
-	read := gravlparty.world_level_hits(world, &level_hits[0], MOST_WORLD_HITS, &count)
-	for struck in level_hits[:count] do if struck.slot == CAR_SLOT {
+// Each world hit on the seat's car damages it where it struck; a hit between two cars damages each of them.
+damage_from_world :: proc(hits: ^World_Hits, slot: u32, car: Car, state: ^Car_State, listed: ^Hit_List) {
+	for struck in hits.level[:hits.level_count] do if struck.slot == slot {
 		hit(car, state, struck.point, struck.impulse)
-		list_hit(hits, {Struck_Level{}, struck.impulse, struck.speed, struck.point, struck.normal})
+		list_hit(listed, {Struck_Level{}, struck.impulse, struck.speed, struck.point, struck.normal})
 	}
-	prop_hits: [MOST_WORLD_HITS]gravlparty.Prop_Hit
-	read_props := gravlparty.world_prop_hits(world, &prop_hits[0], MOST_WORLD_HITS, &count)
-	for struck in prop_hits[:count] do if struck.slot == CAR_SLOT {
+	for struck in hits.props[:hits.prop_count] do if struck.slot == slot {
 		hit(car, state, struck.point, struck.impulse)
-		list_hit(hits, {Struck_Prop{struck.prop}, struck.impulse, struck.speed, struck.point, struck.normal})
+		list_hit(listed, {Struck_Prop{struck.prop}, struck.impulse, struck.speed, struck.point, struck.normal})
 	}
-	pair_hits: [MOST_WORLD_HITS]gravlparty.Hit
-	read_pairs := gravlparty.world_hits(world, &pair_hits[0], MOST_WORLD_HITS, &count)
-	for struck in pair_hits[:count] {
+	for struck in hits.pairs[:hits.pair_count] {
 		other: u32
-		if struck.first == CAR_SLOT {
+		if struck.first == slot {
 			other = struck.second
-		} else if struck.second == CAR_SLOT {
+		} else if struck.second == slot {
 			other = struck.first
 		} else {
 			continue
 		}
 		hit(car, state, struck.point, struck.impulse)
-		list_hit(hits, {Struck_Body{other}, struck.impulse, struck.speed, struck.point, struck.normal})
+		list_hit(listed, {Struck_Body{other}, struck.impulse, struck.speed, struck.point, struck.normal})
 	}
-	assert(read && read_props && read_pairs)
 }
 
 @(private = "file")

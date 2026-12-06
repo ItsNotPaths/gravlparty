@@ -50,12 +50,12 @@ a_soft_box_pushes_the_car_out :: proc(test: ^testing.T) {
 	level := trigger_level(sim.Trigger{sim.Oriented_Box{{3, 0, 0}, UNTURNED, {2.5, 3, 0.5}}, SNOW_WALL, "snow wall"})
 	events: sim.Events
 	state := car_at({0, 0, 0})
-	push, turn := sim.touch_triggers(level, box_hull(), &state, &events)
+	push, turn := sim.touch_triggers(level, 2, box_hull(), &state, &events)
 	testing.expectf(test, push.x < 0 && abs(push.y) < 1e-3 && abs(push.z) < 1e-3, "pushed %v", push)
 	testing.expect(test, linalg.length(push) <= SNOW_WALL.push)
 	testing.expectf(test, linalg.length(turn) < 1e-3, "a push between the centres turned the car by %v", turn)
 	state = car_at({-10, 0, 0})
-	push, turn = sim.touch_triggers(level, box_hull(), &state, &events)
+	push, turn = sim.touch_triggers(level, 2, box_hull(), &state, &events)
 	testing.expect_value(test, push, [3]f32{})
 }
 
@@ -66,10 +66,10 @@ a_soft_sphere_with_no_push_only_drags :: proc(test: ^testing.T) {
 	level := trigger_level(sim.Trigger{sim.Trigger_Sphere{{0, 3, 0}, 1.5}, BUSH, "bush"})
 	events: sim.Events
 	state := car_at({0, 0, 0})
-	push, turn := sim.touch_triggers(level, box_hull(), &state, &events)
+	push, turn := sim.touch_triggers(level, 2, box_hull(), &state, &events)
 	testing.expect_value(test, push, [3]f32{})
 	state.body.velocity = {5, 0, 0}
-	push, turn = sim.touch_triggers(level, box_hull(), &state, &events)
+	push, turn = sim.touch_triggers(level, 2, box_hull(), &state, &events)
 	testing.expectf(test, push.x < 0 && abs(push.y) < 1e-3, "dragged %v", push)
 	testing.expectf(test, turn.z > 0, "a drag ahead of the centre turned the car by %v", turn)
 }
@@ -83,7 +83,7 @@ a_soft_sphere_at_the_edge_drags_less :: proc(test: ^testing.T) {
 		events: sim.Events
 		state := car_at({0, 0, 0})
 		state.body.velocity = {0, 5, 0}
-		push, _ := sim.touch_triggers(level, box_hull(), &state, &events)
+		push, _ := sim.touch_triggers(level, 2, box_hull(), &state, &events)
 		return linalg.length(push)
 	}
 	edge, inside := drag_at({0, 3.4, 0}), drag_at({0, 1, 0})
@@ -97,7 +97,7 @@ each_trigger_drags_by_its_own_amount :: proc(test: ^testing.T) {
 		level := trigger_level(sim.Trigger{sim.Trigger_Sphere{{0, 1, 0}, 1.5}, soft, "bush"})
 		state := car_at({0, 0, 0})
 		state.body.velocity = {0, 5, 0}
-		push, _ := sim.touch_triggers(level, box_hull(), &state, &events)
+		push, _ := sim.touch_triggers(level, 2, box_hull(), &state, &events)
 		return linalg.length(push), events
 	}
 	light, _ := drag_of(BUSH)
@@ -118,11 +118,11 @@ entering_a_trigger_is_reported_once_each_time :: proc(test: ^testing.T) {
 	// out, in, still in, in on a corner of four of its cells, out, in again
 	for place in ([?][2]f32{{0, 0}, {4, 10}, {4, 12}, {4, 34}, {0, 0}, {4, 10}}) {
 		state.body.position = {place.x, place.y, 0}
-		push, _ := sim.touch_triggers(level, box_hull(), &state, &events)
+		push, _ := sim.touch_triggers(level, 2, box_hull(), &state, &events)
 		testing.expectf(test, linalg.length(push) <= SNOW_WALL.push + 1e-3, "at %v pushed %v", place, push)
 	}
 	testing.expect_value(test, events.count, 2)
-	for event in events.list[:events.count] do testing.expect_value(test, event, sim.Event(sim.Trigger_Entered{0}))
+	for event in events.list[:events.count] do testing.expect_value(test, event, sim.Event(sim.Trigger_Entered{2, 0}))
 }
 
 // the car's whole box counts, not its centre: a bush by the front corner is met
@@ -132,7 +132,7 @@ a_trigger_at_the_cars_corner_is_met :: proc(test: ^testing.T) {
 	level := trigger_level(sim.Trigger{sim.Trigger_Sphere{{1.4, 2.6, 0}, 0.5}, BUSH, "bush"})
 	events: sim.Events
 	state := car_at({0, 0, 0})
-	sim.touch_triggers(level, box_hull(), &state, &events)
+	sim.touch_triggers(level, 2, box_hull(), &state, &events)
 	testing.expect_value(test, events.count, 1)
 }
 
@@ -148,12 +148,12 @@ entering_bounds_is_reported_once_per_quad :: proc(test: ^testing.T) {
 	// clear, a wheel's width into the side, further in, into the end while still in the side, clear, in again
 	for place in ([?][2]f32{{0, 0}, {4.5, 0}, {8, 0}, {8, 19}, {0, 0}, {4.5, 0}}) {
 		state.body.position = {place.x, place.y, 0}
-		sim.touch_bounds(level, box_hull(), &state, &events)
+		sim.touch_bounds(level, 2, box_hull(), &state, &events)
 	}
 	testing.expect_value(test, events.count, 3)
-	testing.expect_value(test, events.list[0], sim.Event(sim.Bounds_Entered{0}))
-	testing.expect_value(test, events.list[1], sim.Event(sim.Bounds_Entered{1}))
-	testing.expect_value(test, events.list[2], sim.Event(sim.Bounds_Entered{0}))
+	testing.expect_value(test, events.list[0], sim.Event(sim.Bounds_Entered{2, 0}))
+	testing.expect_value(test, events.list[1], sim.Event(sim.Bounds_Entered{2, 1}))
+	testing.expect_value(test, events.list[2], sim.Event(sim.Bounds_Entered{2, 0}))
 }
 
 // a car turned 45 degrees: its box's reach seen from above touches the quad, the car itself does not, until it moves
@@ -166,9 +166,9 @@ bounds_meet_the_turned_car_not_its_reach :: proc(test: ^testing.T) {
 	events: sim.Events
 	state := car_at({0, 0, 0})
 	state.body.orientation = linalg.quaternion_angle_axis_f32(math.PI / 4, {0, 0, 1})
-	sim.touch_bounds(level, box_hull(), &state, &events)
+	sim.touch_bounds(level, 2, box_hull(), &state, &events)
 	testing.expect_value(test, events.count, 0)
 	state.body.position = {1.5, 1.5, 0}
-	sim.touch_bounds(level, box_hull(), &state, &events)
+	sim.touch_bounds(level, 2, box_hull(), &state, &events)
 	testing.expect_value(test, events.count, 1)
 }

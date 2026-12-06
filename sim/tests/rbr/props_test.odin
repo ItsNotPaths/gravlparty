@@ -32,13 +32,13 @@ speed_after_hitting :: proc(test: ^testing.T, inverse_mass: f32) -> (car_speed, 
 	level := cube_level(test, {0, -6, 0.5})
 	level.prop_bodies[0].body = cube_body(inverse_mass)
 	world := made_up_sim(test, level, {0, 0, 0.6})
-	defer sim.end_world(world.world, context.temp_allocator)
-	world.car_state.recovery.phase = sim.Driving{}
+	defer sim.end_sim(world, context.temp_allocator)
+	seat_of(world, 0).state.recovery.phase = sim.Driving{}
 	for _ in 0 ..< 150 do sim.step(world, {}) // settle on the wheels
-	world.car_state.body.velocity = {0, -10, 0}
+	seat_of(world, 0).state.body.velocity = {0, -10, 0}
 	for _ in 0 ..< 150 do sim.step(world, {})
 	moved := linalg.distance(sim.prop_pose(world.world, 0).position, [3]f32{0, -6, 0.5})
-	return linalg.length(world.car_state.body.velocity), moved
+	return linalg.length(seat_of(world, 0).state.body.velocity), moved
 }
 
 @(test)
@@ -58,15 +58,15 @@ a_cone_never_touches_the_car :: proc(test: ^testing.T) {
 		level := cube_level(test, place)
 		level.prop_bodies[0].wheels_pass = true
 		world := made_up_sim(test, level, {0, 0, 0.6})
-		defer sim.end_world(world.world, context.temp_allocator)
-		world.car_state.recovery.phase = sim.Driving{}
+		defer sim.end_sim(world, context.temp_allocator)
+		seat_of(world, 0).state.recovery.phase = sim.Driving{}
 		for _ in 0 ..< 150 do sim.step(world, {})
-		world.car_state.body.velocity = {0, -10, 0}
+		seat_of(world, 0).state.body.velocity = {0, -10, 0}
 		for _ in 0 ..< 150 {
 			sim.step(world, {})
-			struck += world.report.driven.?.hits.count
+			struck += seat_of(world, 0).report.driven.?.hits.count
 		}
-		return world.car_state.body.velocity.y, linalg.distance(sim.prop_pose(world.world, 0).position, place), struck
+		return seat_of(world, 0).state.body.velocity.y, linalg.distance(sim.prop_pose(world.world, 0).position, place), struck
 	}
 	speed, moved, struck := speed_past(test, {0, -6, 0.5})
 	clear_speed, _, clear_struck := speed_past(test, {30, -6, 0.5}) // off the car's line
@@ -82,14 +82,14 @@ a_prop_that_stays_asleep_is_a_hit_on_the_car :: proc(test: ^testing.T) {
 	level := cube_level(test, {0, -6, 0.5})
 	level.prop_bodies[0].sleep = sim.Sleep_Rule{0.5, 1000, 0.2} // no push wakes it
 	world := made_up_sim(test, level, {0, 0, 0.6})
-	defer sim.end_world(world.world, context.temp_allocator)
-	world.car_state.recovery.phase = sim.Driving{}
+	defer sim.end_sim(world, context.temp_allocator)
+	seat_of(world, 0).state.recovery.phase = sim.Driving{}
 	for _ in 0 ..< 150 do sim.step(world, {})
-	world.car_state.body.velocity = {0, -10, 0}
+	seat_of(world, 0).state.body.velocity = {0, -10, 0}
 	struck: f32
 	for _ in 0 ..< 150 {
 		sim.step(world, {})
-		hits := world.report.driven.?.hits
+		hits := seat_of(world, 0).report.driven.?.hits
 		for hit in hits.list[:hits.count] do if prop, on_prop := hit.struck.(sim.Struck_Prop); on_prop {
 			testing.expect_value(test, prop.prop, 0)
 			struck += hit.impulse
@@ -110,19 +110,16 @@ slab_level :: proc(test: ^testing.T, wheels_pass: bool) -> sim.Level {
 
 @(private = "file")
 standing_height :: proc(test: ^testing.T, level: sim.Level) -> f32 {
-	world := new(sim.Sim, context.temp_allocator)
-	world.car = made_up_car()^
+	car := made_up_car()
 	// a 2 m cube for its hull, all above the centre of gravity: clear of the slab on either side of it
-	world.car.hull = cube_hull(test, {0, 0, 1})
-	world.tyre = MADE_UP_TYRE
-	world.assists = {.Clutch_Help}
-	world.level = level
-	world.car_state = sim.rest_car(world.car, .Full, {0, 0, 0.9}, 1)
-	world.car_state.recovery.phase = sim.Driving{}
-	put_in_world(test, world)
-	defer sim.end_world(world.world, context.temp_allocator)
+	car.hull = cube_hull(test, {0, 0, 1})
+	state := sim.rest_car(car^, .Full, {0, 0, 0.9}, 1)
+	state.recovery.phase = sim.Driving{}
+	world, seated := seat_car(test, level, car^, state)
+	if !seated do return 0
+	defer sim.end_sim(world, context.temp_allocator)
 	for _ in 0 ..< 300 do sim.step(world, {})
-	return world.car_state.body.position.z
+	return seat_of(world, 0).state.body.position.z
 }
 
 @(test)

@@ -47,22 +47,31 @@ Level :: struct {
 	bounds_grid:   Box_Grid, // of bounds_box
 }
 
+MOST_CARS :: 8 // seats; seat n is the world's slot n
+
+// One car in the sim: what it is, the tyres it drives on, how it stands now and what its last step worked out.
+Car_Seat :: struct {
+	car:     Car,
+	tyre:    Tyre, // the stage's pick, on all four wheels
+	assists: Assists,
+	state:   Car_State,
+	report:  Car_Report, // the last step's
+}
+
 Sim :: struct {
-	car:       Car,
-	tyre:      Tyre, // the stage's pick, on all four wheels
-	assists:   Assists,
-	car_state: Car_State,
-	level:     Level,
-	world:     World_Link, // start_world of the car and level: what the car meets
-	ticks:     u64, // fixed steps taken
-	report:    Car_Report, // the last step's
+	level: Level,
+	world: World_Link, // start_sim's: what the cars meet
+	seats: [MOST_CARS]Maybe(Car_Seat), // none: an empty seat
+	ticks: u64, // fixed steps taken
 }
 
 // What the host hears from the sim; it decides what follows.
 Trigger_Entered :: struct {
+	seat:    int,
 	trigger: int, // into Level.triggers, one the car's box began to overlap
 }
 Bounds_Entered :: struct {
+	seat: int,
 	quad: int, // into Level.bounds
 }
 Event :: union {
@@ -70,7 +79,7 @@ Event :: union {
 	Bounds_Entered,
 }
 
-MOST_EVENTS :: 2 * MOST_OVERLAPS
+MOST_EVENTS :: 2 * MOST_OVERLAPS * MOST_CARS
 Events :: struct {
 	list:  [MOST_EVENTS]Event,
 	count: int,
@@ -97,13 +106,25 @@ Tick_Input :: struct {
 }
 
 // (hole car-step :tags (physics world) :sev unchecked :needs (car-dataset car collision damage stage)) the car steps in the order read from the original (step_car), the wheels' forces reaching the body in the same step (the original was one step late), the world's solve in place of the original's collision pass, the respawn's wait every step; each step leaves a Car_Report beside the state (report.odin), the original's dashboard values and the rest; steering feedback joins it with force-feedback; ledger: ledger/step.txt
-// One fixed step: the host's order, then the car, with the world's solve of the ground and the props inside its step.
-step :: proc(sim: ^Sim, input: Tick_Input) -> (events: Events) {
-	switch _ in input.order {
-	case Respawn:
-		request_respawn(&sim.car_state.recovery)
+// One fixed step: each seat's order, every car up to the world's solve, the one solve of the cars, the ground and the
+// props, then every car on from it; the seats in order each side. An empty seat's input is not read.
+step :: proc(sim: ^Sim, inputs: [MOST_CARS]Tick_Input) -> (events: Events) {
+	for &held, seat in sim.seats {
+		entry, joined := &held.?
+		if !joined do continue
+		switch _ in inputs[seat].order {
+		case Respawn:
+			request_respawn(&entry.state.recovery)
+		}
+		step_car_to_solve(sim.level, sim.world, seat, entry, inputs[seat].controls, STEP_TIME, &events)
 	}
-	step_car(sim.car, sim.tyre, sim.level, &sim.world, sim.assists, &sim.car_state, input.controls, STEP_TIME, &events, &sim.report)
+	solve_world(&sim.world, &sim.seats, STEP_TIME)
+	hits := read_world_hits(sim.world)
+	for &held, seat in sim.seats {
+		entry, joined := &held.?
+		if !joined do continue
+		step_car_from_solve(sim.level, &sim.world, seat, entry, &hits, STEP_TIME, &events)
+	}
 	sim.ticks += 1
 	return
 }

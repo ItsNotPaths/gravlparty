@@ -80,7 +80,7 @@ bounds_box :: proc(quad: Bounds_Quad) -> [2][2]f32 {
 
 // The push and drag of the soft triggers the car's box touches, at their touch points; each trigger it starts to
 // overlap is reported.
-touch_triggers :: proc(level: Level, hull: Hull, state: ^Car_State, events: ^Events) -> (force, torque: [3]f32) {
+touch_triggers :: proc(level: Level, seat: int, hull: Hull, state: ^Car_State, events: ^Events) -> (force, torque: [3]f32) {
 	car := hull_box(hull, state.body)
 	now := overlapped(level, level.trigger_grid, car, trigger_overlaps)
 	for entry in now.list[:now.count] {
@@ -95,15 +95,15 @@ touch_triggers :: proc(level: Level, hull: Hull, state: ^Car_State, events: ^Eve
 		torque += linalg.cross(touch.point - state.body.position, push)
 	}
 	entered := note_entries(&state.triggers_overlapped, now)
-	for entry in entered.list[:entered.count] do report(events, Trigger_Entered{int(entry)})
+	for entry in entered.list[:entered.count] do report(events, Trigger_Entered{seat, int(entry)})
 	return
 }
 
 // Reports each bounds quad the car's box starts to overlap.
-touch_bounds :: proc(level: Level, hull: Hull, state: ^Car_State, events: ^Events) {
+touch_bounds :: proc(level: Level, seat: int, hull: Hull, state: ^Car_State, events: ^Events) {
 	now := overlapped(level, level.bounds_grid, hull_box(hull, state.body), bounds_overlaps)
 	entered := note_entries(&state.bounds_overlapped, now)
-	for entry in entered.list[:entered.count] do report(events, Bounds_Entered{int(entry)})
+	for entry in entered.list[:entered.count] do report(events, Bounds_Entered{seat, int(entry)})
 }
 
 // What the car's box overlaps among the grid's entries, in the grid's order. Departure: the original searched only

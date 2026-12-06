@@ -70,24 +70,20 @@ rest_car :: proc(car: Car, damage_mode: Damage_Mode, position: [3]f32, orientati
 	return
 }
 
-// One step of the car in the order read from the original: the controls through the start hold, the steering
-// and the control unit; the engine; the drivetrain against the tyres' hold of the last step; each wheel on the
-// ground; then the air, the soft triggers and the body; the world's solve of the hull against the ground and the
-// props, whose hits damage the car; the loose parts; then the stage's bounds. The wheels' forces reach the body in the
-// same step.
-step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists: Assists, state: ^Car_State, controls: Controls, step: f32, events: ^Events, car_report: ^Car_Report) {
+// One step of a car in the order read from the original, split round the world's one solve. Up to the solve: the
+// controls through the start hold, the steering and the control unit; the engine; the drivetrain against the tyres'
+// hold of the last step; each wheel on the ground; then the air, the soft triggers and the body's new velocity. The
+// wheels' forces reach the body in the same step. A car waiting frozen for its respawn does not move.
+step_car_to_solve :: proc(level: Level, link: World_Link, seat: int, entry: ^Car_Seat, controls: Controls, step: f32, events: ^Events) {
+	car, tyre, state, car_report := &entry.car, &entry.tyre, &entry.state, &entry.report
 	car_report^ = {given = controls}
-	// the respawn's wait runs every step; a car waiting frozen does not move
+	// the respawn's wait runs every step
 	if placement, placed := update_respawn(&state.recovery, step).?; placed && len(level.route_spline) >= 2 {
 		road := road_under(level, route_position(level.route_spline, state.progress))
 		position, orientation := place_car(level.route_spline, state.progress, road, placement.tilted)
 		state.body = {position = position, orientation = orientation}
 	}
-	if _, frozen := state.recovery.phase.(Respawning); frozen {
-		step_world(link, state.body, step)
-		read_car(car.drivetrain, tyre, state^, car_report)
-		return
-	}
+	if _, frozen := state.recovery.phase.(Respawning); frozen do return
 	held := held_controls(state.recovery, controls)
 	car_report.driven = Drive_Report{held = held}
 	drive, _ := &car_report.driven.?
@@ -99,7 +95,7 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	road_speed := linalg.dot(body.velocity, forward)
 
 	pedals := Pedals{held.throttle, held.brake, held.handbrake, held.clutch}
-	commands := update_control_unit(car.control_unit, assists, car.engine, car.drivetrain, state.drivetrain, &state.control, pedals, held.gear, road_speed, step)
+	commands := update_control_unit(car.control_unit, entry.assists, car.engine, car.drivetrain, state.drivetrain, &state.control, pedals, held.gear, road_speed, step)
 	engine_controls := Engine_Controls{pedal = commands.throttle, ignition = true, fire = commands.fire}
 	engine_torque := turn_engine(car.engine, &state.engine, engine_controls, state.engine_health, state.drivetrain.speeds[.Engine], abs(road_speed), step)
 	starter := starter_share(state.drivetrain.speeds[.Engine], commands.drivetrain.starter, state.drivetrain_health)
@@ -110,13 +106,12 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 	if jolt, jolted := lock.?; jolted do wear_gear(&state.drivetrain_health, &state.drivetrain.wear_seed, jolt, wear)
 
 	bars: [Corner]f32
-	front := anti_roll_forces(car.front_anti_roll, {bar_travel_of(car, state, .Front_Left), bar_travel_of(car, state, .Front_Right)})
-	rear := anti_roll_forces(car.rear_anti_roll, {bar_travel_of(car, state, .Rear_Left), bar_travel_of(car, state, .Rear_Right)})
+	front := anti_roll_forces(car.front_anti_roll, {bar_travel_of(car^, state, .Front_Left), bar_travel_of(car^, state, .Front_Right)})
+	rear := anti_roll_forces(car.rear_anti_roll, {bar_travel_of(car^, state, .Rear_Left), bar_travel_of(car^, state, .Rear_Right)})
 	bars = {.Front_Left = front[0], .Front_Right = front[1], .Rear_Left = rear[0], .Rear_Right = rear[1]}
 
 	force := [3]f32{0, 0, -GRAVITY / car.body.inverse_mass}
 	torque: [3]f32
-	touching := 0
 	for &wheel_state, corner in state.wheels {
 		wheel := car.wheels[corner]
 		pose := wheel_pose(wheel.suspension, state.corners[corner], wheel.spring_damper.platform_height, tyre.hub_offset, wheel_state.travel, state.steering.rack, wheel_state.angle)
@@ -131,37 +126,54 @@ step_car :: proc(car: Car, tyre: Tyre, level: Level, link: ^World_Link, assists:
 			anti_roll          = bars[corner],
 			damage_sensitivity = DAMAGE_SETTINGS[state.damage.mode].damper_sensitivity,
 		}
-		contact := wheel_contact(level, link^, tyre, body^, pose, wheel_state)
-		output := update_wheel(wheel, tyre, &wheel_state, pose, contact, input, step)
+		contact := wheel_contact(level, link, u32(seat), tyre^, body^, pose, wheel_state)
+		output := update_wheel(wheel, tyre^, &wheel_state, pose, contact, input, step)
 		drive.wheels[corner] = {pose, contact, input.drive_torque, input.anti_roll, output}
 		load_corner(&state.corners[corner], wheel.suspension, pose, output, DAMAGE_SETTINGS[state.damage.mode].corner_sensitivity)
 		force += linalg.quaternion_mul_vector3(to_world, output.force)
 		torque += linalg.quaternion_mul_vector3(to_world, output.moment)
 		state.drags[corner] = {sense * output.spin_torque, output.hold_torque}
 		state.dirt = min(state.dirt + DIRT_PER_SOIL * output.thrown_soil, DIRT_MOST)
-		if output.tyre != nil do touching += 1
 	}
 
 	drive.air_force, drive.air_torque = air_drag(car.drag_area, body^)
-	drive.soft_push, drive.soft_torque = touch_triggers(level, car.hull, state, events)
+	drive.soft_push, drive.soft_torque = touch_triggers(level, seat, car.hull, state, events)
 	force += drive.air_force + drive.soft_push
 	torque += drive.air_torque + drive.soft_torque + gyroscopic_torque(car.body, body^)
 	linear, angular := accelerations(car.body, body^, force, torque)
 	accelerate(body, linear, angular, step)
 	hold_still(body)
-	solve_in_world(link, car, state, step, &drive.hits)
+}
+
+// From the world's solve on: the solved motion, the hits' damage, the move; the loose parts; then the stage's bounds.
+step_car_from_solve :: proc(level: Level, link: ^World_Link, seat: int, entry: ^Car_Seat, hits: ^World_Hits, step: f32, events: ^Events) {
+	car, tyre, state, car_report := &entry.car, &entry.tyre, &entry.state, &entry.report
+	drive, driven := &car_report.driven.?
+	if !driven {
+		read_car(car.drivetrain, tyre^, state^, car_report)
+		return
+	}
+	take_solved(link^, u32(seat), &state.body)
+	damage_from_world(hits, u32(seat), car^, state, &drive.hits)
+	body := &state.body
 	move(body, step)
 	state.ground_distance += f64(linalg.length(body.velocity) * step)
-	state.wheel_distance += f64(abs(wheel_road_speed(tyre, car.drivetrain, state.drivetrain)) * step)
+	state.wheel_distance += f64(abs(wheel_road_speed(tyre^, car.drivetrain, state.drivetrain)) * step)
 	measure_accelerations(body, step)
 	for &hinge, part in state.hinges do step_hinge(car.hinges[part], &hinge, body^, step)
 	for &mount, part in state.mounts do step_mount(car.mounts[part], &mount, body^, step)
-	touch_hinges(link^, level, car, state, step)
-	throw_torn_parts(link, car, state)
-	update_recovery_timers(&state.recovery, touching, step)
+	touch_hinges(link^, level, u32(seat), car^, state, step)
+	throw_torn_parts(link, car^, state)
+	update_recovery_timers(&state.recovery, wheels_touching(drive^), step)
 	if len(level.route_spline) >= 2 do state.progress = nearest_progress(level.route_spline, body.position, state.progress)
-	touch_bounds(level, car.hull, state, events)
-	read_car(car.drivetrain, tyre, state^, car_report)
+	touch_bounds(level, seat, car.hull, state, events)
+	read_car(car.drivetrain, tyre^, state^, car_report)
+}
+
+@(private = "file")
+wheels_touching :: proc(drive: Drive_Report) -> (touching: int) {
+	for wheel in drive.wheels do if wheel.output.tyre != nil do touching += 1
+	return
 }
 
 @(private = "file")
@@ -172,10 +184,10 @@ bar_travel_of :: proc(car: Car, state: ^Car_State, corner: Corner) -> f32 {
 // The ground or prop under a wheel, the nearer: from the hub out along the strut, against the front of the faces, so
 // a hub already under the ground finds none; car frame.
 @(private = "file")
-wheel_contact :: proc(level: Level, link: World_Link, tyre: Tyre, body: Body_State, pose: Wheel_Pose, wheel: Wheel_State) -> Maybe(Wheel_Contact) {
+wheel_contact :: proc(level: Level, link: World_Link, slot: u32, tyre: Tyre, body: Body_State, pose: Wheel_Pose, wheel: Wheel_State) -> Maybe(Wheel_Contact) {
 	hub := body.position + linalg.quaternion_mul_vector3(body.orientation, pose.hub)
 	reach := hub + linalg.quaternion_mul_vector3(body.orientation, pose.strut_axis) * GROUND_SEARCH_REACH
-	hit, ground_velocity, found := world_cast(level, link, hub, reach)
+	hit, ground_velocity, found := world_cast(level, link, slot, hub, reach)
 	if !found do return nil
 	surface_a, surface_b := level.materials[hit.surfaces[0]], level.materials[hit.surfaces[1]]
 	point := hit.point

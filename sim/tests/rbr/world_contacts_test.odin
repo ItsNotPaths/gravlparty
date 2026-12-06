@@ -18,20 +18,20 @@ a_world_cast_reads_the_surface_of_the_triangle_it_struck :: proc(test: ^testing.
 	level := sim.Level{ground = ground[:], ground_grid = sim.build_ground_grid(ground[:], context.temp_allocator), surface_maps = maps, materials = materials[:]}
 	hull := cube_hull(test, {0.5, 0, 2})
 	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]f32{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = hull}
-	link, started := sim.start_world(car, level, sim.Body_State{position = {0, 0, 50}, orientation = 1}, context.temp_allocator)
+	world, started := seat_car(test, level, car, sim.Car_State{body = sim.Body_State{position = {0, 0, 50}, orientation = 1}})
 	testing.expect(test, started)
 	if !started do return
-	defer sim.end_world(link, context.temp_allocator)
+	defer sim.end_sim(world, context.temp_allocator)
 	for check in ([2]struct {
 			x, y:    f32,
 			surface: u8,
 		}{{50, -100, 0}, {-50, 100, 1}}) {
-		hit, velocity, found := sim.world_cast(level, link, {check.x, check.y, 1}, {check.x, check.y, -1})
+		hit, velocity, found := sim.world_cast(level, world.world, 0, {check.x, check.y, 1}, {check.x, check.y, -1})
 		testing.expect(test, found)
 		testing.expectf(test, hit.surfaces == {check.surface, check.surface}, "at %v, %v: surfaces %v", check.x, check.y, hit.surfaces)
 		testing.expect(test, abs(hit.fraction - 0.5) < 1e-5 && velocity == {})
 	}
-	_, _, under := sim.world_cast(level, link, {50, -100, -1}, {50, -100, 1})
+	_, _, under := sim.world_cast(level, world.world, 0, {50, -100, -1}, {50, -100, 1})
 	testing.expect(test, !under) // the ground's back
 }
 
@@ -49,18 +49,18 @@ a_torn_off_door_becomes_a_body_of_its_own :: proc(test: ^testing.T) {
 	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]f32{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = cube_hull(test, {})}
 	car.hinges[.Door_Left] = {axis = {0, 0, 1}, point = {-3, 0, 0}, lever = {0, -0.5, 0}, rest = 1, mass = 20, hull = cube_hull(test, {})}
 	state := sim.Car_State{body = {position = {0, 0, 50}, orientation = 1}}
-	link, started := sim.start_world(car, level, state.body, context.temp_allocator)
+	world, started := seat_car(test, level, car, state)
 	testing.expect(test, started)
 	if !started do return
-	defer sim.end_world(link, context.temp_allocator)
+	defer sim.end_sim(world, context.temp_allocator)
 
 	state.hinges[.Door_Left].phase = .Torn_Off
-	sim.throw_torn_parts(&link, car, &state)
+	sim.throw_torn_parts(&world.world, car, &state)
 	slot, thrown := state.thrown_hinges[.Door_Left].?
 	testing.expect(test, thrown)
 	if !thrown do return
-	testing.expect_value(test, sim.slot_pose(link, slot).position, [3]f32{-3, -0.5, 50})
-	sim.throw_torn_parts(&link, car, &state)
+	testing.expect_value(test, sim.slot_pose(world.world, slot).position, [3]f32{-3, -0.5, 50})
+	sim.throw_torn_parts(&world.world, car, &state)
 	testing.expect_value(test, state.thrown_hinges[.Door_Left], slot)
 	testing.expect_value(test, state.thrown_hinges[.Bonnet], nil)
 }
@@ -79,20 +79,20 @@ a_torn_off_part_at_rest_sleeps :: proc(test: ^testing.T) {
 	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]f32{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = cube_hull(test, {})}
 	car.hinges[.Door_Left] = {axis = {0, 0, 1}, point = {-3, 0, 0}, lever = {0, -0.5, 0}, rest = 1, mass = 20, hull = cube_hull(test, {}), sleep = sim.Sleep_Rule{0.5, 0.5, 6}}
 	state := sim.Car_State{body = {position = {0, 0, 3}, orientation = 1}}
-	link, started := sim.start_world(car, level, state.body, context.temp_allocator)
+	world, started := seat_car(test, level, car, state)
 	testing.expect(test, started)
 	if !started do return
-	defer sim.end_world(link, context.temp_allocator)
+	defer sim.end_sim(world, context.temp_allocator)
 	state.hinges[.Door_Left].phase = .Torn_Off
-	sim.throw_torn_parts(&link, car, &state)
+	sim.throw_torn_parts(&world.world, car, &state)
 	slot, thrown := state.thrown_hinges[.Door_Left].?
 	if !testing.expect(test, thrown) do return
 
-	for _ in 0 ..< 1000 do sim.step_world(&link, state.body, 1.0 / 128)
-	lying := sim.slot_pose(link, slot)
+	for _ in 0 ..< 1000 do sim.solve_world(&world.world, &world.seats, 1.0 / 128)
+	lying := sim.slot_pose(world.world, slot)
 	testing.expectf(test, abs(lying.position.z - 1) < 0.1, "the door lies at %v", lying.position)
-	for _ in 0 ..< 200 do sim.step_world(&link, state.body, 1.0 / 128)
-	testing.expect_value(test, sim.slot_pose(link, slot), lying)
+	for _ in 0 ..< 200 do sim.solve_world(&world.world, &world.seats, 1.0 / 128)
+	testing.expect_value(test, sim.slot_pose(world.world, slot), lying)
 }
 
 // A swinging door meets the ground under it, and tears off when the car drops it on the ground hard; its own car's
@@ -115,13 +115,13 @@ a_swinging_door_meets_the_ground_never_its_own_car :: proc(test: ^testing.T) {
 		}{{50, 6, false}, {0.99, 0, false}, {0.99, 6, true}}) {
 		state := sim.Car_State{body = {position = {0, 0, check.height}, orientation = 1, velocity = {0, 0, -check.fall}}}
 		state.hinges[.Door_Left] = {phase = .Swinging, speed = 1}
-		link, started := sim.start_world(car, level, state.body, context.temp_allocator)
+		world, started := seat_car(test, level, car, state)
 		if !testing.expect(test, started) do return
-		sim.touch_hinges(link, level, car, &state, 1.0 / 128)
+		sim.touch_hinges(world.world, level, 0, car, &state, 1.0 / 128)
 		door := state.hinges[.Door_Left]
 		testing.expectf(test, (door.phase == .Torn_Off) == check.torn, "%v: %v", check, door)
 		testing.expectf(test, check.torn || door.speed == 1, "%v: the door's swing along the ground changed: %v", check, door)
-		sim.end_world(link, context.temp_allocator)
+		sim.end_sim(world, context.temp_allocator)
 	}
 }
 
@@ -139,13 +139,13 @@ a_cast_on_a_torn_off_part_reads_the_body_material :: proc(test: ^testing.T) {
 	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]f32{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = cube_hull(test, {})}
 	car.hinges[.Door_Left] = {axis = {0, 0, 1}, point = {-3, 0, 0}, lever = {0, -0.5, 0}, rest = 1, mass = 20, hull = cube_hull(test, {})}
 	state := sim.Car_State{body = {position = {0, 0, 50}, orientation = 1}}
-	link, started := sim.start_world(car, level, state.body, context.temp_allocator)
+	world, started := seat_car(test, level, car, state)
 	if !testing.expect(test, started) do return
-	defer sim.end_world(link, context.temp_allocator)
+	defer sim.end_sim(world, context.temp_allocator)
 	state.hinges[.Door_Left].phase = .Torn_Off
-	sim.throw_torn_parts(&link, car, &state)
+	sim.throw_torn_parts(&world.world, car, &state)
 
-	hit, _, found := sim.world_cast(level, link, {-3, -0.5, 60}, {-3, -0.5, 40})
+	hit, _, found := sim.world_cast(level, world.world, 0, {-3, -0.5, 60}, {-3, -0.5, 40})
 	testing.expect(test, found)
 	testing.expectf(test, hit.surfaces == {1, 1} && hit.point.z > 45, "met %v at %v", hit.surfaces, hit.point)
 }
