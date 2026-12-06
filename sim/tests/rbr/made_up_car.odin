@@ -173,7 +173,6 @@ made_up_car :: proc() -> ^sim.Car {
 		.Rear_Bumper  = made_up_mount({0, 2, 0.05}, {0.8, 0.12, 0.15}),
 		.Wing         = made_up_mount({0, 1.95, 0.75}, {0.6, 0.15, 0.04}),
 	}
-	car.centre_of_gravity = {0, -1.3, 0.25}
 	// a wedge: a long floor, the bonnet low at the front, the roof set back
 	body := [?][3]f32 {
 		{-0.85, -1.85, -0.15}, {0.85, -1.85, -0.15}, {-0.85, 2, -0.15}, {0.85, 2, -0.15},

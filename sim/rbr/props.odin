@@ -25,9 +25,8 @@ Prop_Shape :: struct {
 
 // A prop where the stage puts it.
 Level_Prop :: struct {
-	shape:  int, // into Level.prop_shapes
-	body:   int, // into Level.prop_bodies
-	rest:   Body_Pose,
-	scale:  [3]f32, // never mirrored
-	handle: u32, // the render object that moves with it
+	shape: int, // into Level.prop_shapes
+	body:  int, // into Level.prop_bodies
+	rest:  Body_Pose,
+	scale: [3]f32, // never mirrored
 }
