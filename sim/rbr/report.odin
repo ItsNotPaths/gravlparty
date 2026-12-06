@@ -6,7 +6,6 @@ import "../libm"
 // What one fixed step worked out beyond the car's state, which the host reads beside it (Sim.car_state). SI units;
 // car frame unless a field says world.
 Car_Report :: struct {
-	time:           f64, // s on the world clock, at the step's end
 	given:          Controls, // as the host sent them
 	ground_speed:   f32, // m/s, the body's over the ground
 	wheel_speed:    f32, // m/s at the gearbox: the wheels' mean spin times the rolling radius, wheelspin and all

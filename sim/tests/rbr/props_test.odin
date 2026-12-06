@@ -34,10 +34,9 @@ speed_after_hitting :: proc(test: ^testing.T, inverse_mass: f32) -> (car_speed, 
 	world := made_up_sim(test, level, {0, 0, 0.6})
 	defer sim.end_world(world.world, context.temp_allocator)
 	world.car_state.recovery.phase = sim.Driving{}
-	events: sim.Events
-	for _ in 0 ..< 150 do sim.step_once(world, {}, &events) // settle on the wheels
+	for _ in 0 ..< 150 do sim.step(world, {}) // settle on the wheels
 	world.car_state.body.velocity = {0, -10, 0}
-	for _ in 0 ..< 150 do sim.step_once(world, {}, &events)
+	for _ in 0 ..< 150 do sim.step(world, {})
 	moved := linalg.distance(sim.prop_pose(world.world, 0).position, [3]f32{0, -6, 0.5})
 	return linalg.length(world.car_state.body.velocity), moved
 }
@@ -61,11 +60,10 @@ a_cone_never_touches_the_car :: proc(test: ^testing.T) {
 		world := made_up_sim(test, level, {0, 0, 0.6})
 		defer sim.end_world(world.world, context.temp_allocator)
 		world.car_state.recovery.phase = sim.Driving{}
-		events: sim.Events
-		for _ in 0 ..< 150 do sim.step_once(world, {}, &events)
+		for _ in 0 ..< 150 do sim.step(world, {})
 		world.car_state.body.velocity = {0, -10, 0}
 		for _ in 0 ..< 150 {
-			sim.step_once(world, {}, &events)
+			sim.step(world, {})
 			struck += world.report.driven.?.hits.count
 		}
 		return world.car_state.body.velocity.y, linalg.distance(sim.prop_pose(world.world, 0).position, place), struck
@@ -86,12 +84,11 @@ a_prop_that_stays_asleep_is_a_hit_on_the_car :: proc(test: ^testing.T) {
 	world := made_up_sim(test, level, {0, 0, 0.6})
 	defer sim.end_world(world.world, context.temp_allocator)
 	world.car_state.recovery.phase = sim.Driving{}
-	events: sim.Events
-	for _ in 0 ..< 150 do sim.step_once(world, {}, &events)
+	for _ in 0 ..< 150 do sim.step(world, {})
 	world.car_state.body.velocity = {0, -10, 0}
 	struck: f32
 	for _ in 0 ..< 150 {
-		sim.step_once(world, {}, &events)
+		sim.step(world, {})
 		hits := world.report.driven.?.hits
 		for hit in hits.list[:hits.count] do if prop, on_prop := hit.struck.(sim.Struck_Prop); on_prop {
 			testing.expect_value(test, prop.prop, 0)
@@ -124,8 +121,7 @@ standing_height :: proc(test: ^testing.T, level: sim.Level) -> f32 {
 	world.car_state.recovery.phase = sim.Driving{}
 	put_in_world(test, world)
 	defer sim.end_world(world.world, context.temp_allocator)
-	events: sim.Events
-	for _ in 0 ..< 300 do sim.step_once(world, {}, &events)
+	for _ in 0 ..< 300 do sim.step(world, {})
 	return world.car_state.body.position.z
 }
 
