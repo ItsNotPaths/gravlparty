@@ -2,6 +2,7 @@ package tests
 
 import "core:testing"
 import sim "../../rbr"
+import "../../rbr/gravlparty"
 
 // A cast in the world reads the ground triangle it struck, though one with no area before it stays out of the world.
 @(test)
@@ -35,7 +36,8 @@ a_world_cast_reads_the_surface_of_the_triangle_it_struck :: proc(test: ^testing.
 	testing.expect(test, !under) // the ground's back
 }
 
-// A door torn off this step goes into the world once, where it hung on the car; the parts still on stay out.
+// A door torn off this step goes into the world once, where it hung on the car; the parts still on stay held, and a
+// part with no hull is gone.
 @(test)
 a_torn_off_door_becomes_a_body_of_its_own :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
@@ -54,18 +56,21 @@ a_torn_off_door_becomes_a_body_of_its_own :: proc(test: ^testing.T) {
 	if !started do return
 	defer sim.end_sim(world, context.temp_allocator)
 
-	state.hinges[.Door_Left].phase = .Torn_Off
-	sim.throw_torn_parts(&world.world, car, &state)
-	slot, thrown := state.thrown_hinges[.Door_Left].?
-	testing.expect(test, thrown)
-	if !thrown do return
-	testing.expect_value(test, sim.slot_pose(world.world, slot).position, [3]f32{-3, -0.5, 50})
-	sim.throw_torn_parts(&world.world, car, &state)
-	testing.expect_value(test, state.thrown_hinges[.Door_Left], slot)
-	testing.expect_value(test, state.thrown_hinges[.Bonnet], nil)
+	entry := seat_of(world, 0)
+	entry.state.hinges[.Door_Left].phase = .Torn_Off
+	entry.state.hinges[.Bonnet].phase = .Torn_Off
+	sim.throw_torn_parts(&world.world, entry)
+	door, held := entry.hinge_props[.Door_Left].?
+	if !testing.expect(test, held && entry.state.thrown_hinges[.Door_Left]) do return
+	testing.expect_value(test, sim.prop_pose(world.world, int(door)).position, [3]f32{-3, -0.5, 50})
+	sim.throw_torn_parts(&world.world, entry)
+	testing.expect(test, entry.state.thrown_hinges[.Door_Left])
+	testing.expect_value(test, entry.hinge_props[.Bonnet], nil)
+	testing.expect(test, !entry.state.thrown_hinges[.Bonnet])
 }
 
-// A torn off part that has come to rest on the ground sleeps by its rule and moves no more, as in the original.
+// A torn off part that has come to rest on the ground sleeps by its rule and moves no more, as in the original, and
+// hands its slot back.
 @(test)
 a_torn_off_part_at_rest_sleeps :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
@@ -83,16 +88,21 @@ a_torn_off_part_at_rest_sleeps :: proc(test: ^testing.T) {
 	testing.expect(test, started)
 	if !started do return
 	defer sim.end_sim(world, context.temp_allocator)
-	state.hinges[.Door_Left].phase = .Torn_Off
-	sim.throw_torn_parts(&world.world, car, &state)
-	slot, thrown := state.thrown_hinges[.Door_Left].?
-	if !testing.expect(test, thrown) do return
+	entry := seat_of(world, 0)
+	entry.state.hinges[.Door_Left].phase = .Torn_Off
+	sim.throw_torn_parts(&world.world, entry)
+	door, held := entry.hinge_props[.Door_Left].?
+	if !testing.expect(test, held && entry.state.thrown_hinges[.Door_Left]) do return
 
 	for _ in 0 ..< 1000 do sim.solve_world(&world.world, &world.seats, 1.0 / 128)
-	lying := sim.slot_pose(world.world, slot)
+	lying := sim.prop_pose(world.world, int(door))
 	testing.expectf(test, abs(lying.position.z - 1) < 0.1, "the door lies at %v", lying.position)
 	for _ in 0 ..< 200 do sim.solve_world(&world.world, &world.seats, 1.0 / 128)
-	testing.expect_value(test, sim.slot_pose(world.world, slot), lying)
+	testing.expect_value(test, sim.prop_pose(world.world, int(door)), lying)
+	for slot in u32(sim.MOST_CARS) ..< sim.WORLD_SLOTS {
+		prop: u32
+		testing.expect(test, !gravlparty.world_slot_prop(world.world.world, slot, &prop))
+	}
 }
 
 // A swinging door meets the ground under it, and tears off when the car drops it on the ground hard; its own car's
@@ -142,8 +152,9 @@ a_cast_on_a_torn_off_part_reads_the_body_material :: proc(test: ^testing.T) {
 	world, started := seat_car(test, level, car, state)
 	if !testing.expect(test, started) do return
 	defer sim.end_sim(world, context.temp_allocator)
-	state.hinges[.Door_Left].phase = .Torn_Off
-	sim.throw_torn_parts(&world.world, car, &state)
+	entry := seat_of(world, 0)
+	entry.state.hinges[.Door_Left].phase = .Torn_Off
+	sim.throw_torn_parts(&world.world, entry)
 
 	hit, _, found := sim.world_cast(level, world.world, 0, {-3, -0.5, 60}, {-3, -0.5, 40})
 	testing.expect(test, found)

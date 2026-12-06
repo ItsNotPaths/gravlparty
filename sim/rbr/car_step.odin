@@ -18,8 +18,8 @@ Car_State :: struct {
 	damage:            Damage_State,
 	hinges:            [Hinged_Part]Hinge_State,
 	mounts:            [Mounted_Part]Mount_State,
-	thrown_hinges:     [Hinged_Part]Maybe(u32), // the world slot of a part torn off, once it has one
-	thrown_mounts:     [Mounted_Part]Maybe(u32),
+	thrown_hinges:     [Hinged_Part]bool, // torn off and released into the world, as its seat's hinge_props
+	thrown_mounts:     [Mounted_Part]bool,
 	dirt:              f32, // 0 to DIRT_MOST, how muddy the paint looks; it only grows
 	recovery:          Recovery_State,
 	progress:          f32, // along the route spline, as nearest_progress counts it
@@ -154,7 +154,7 @@ step_car_from_solve :: proc(level: Level, link: ^World_Link, seat: int, entry: ^
 		return
 	}
 	take_solved(link^, u32(seat), &state.body)
-	damage_from_world(hits, u32(seat), car^, state, &drive.hits, &drive.zone_hits)
+	damage_from_world(level, hits, u32(seat), car^, state, &drive.hits, &drive.zone_hits)
 	body := &state.body
 	move(body, step)
 	state.ground_distance += f64(linalg.length(body.velocity) * step)
@@ -163,7 +163,7 @@ step_car_from_solve :: proc(level: Level, link: ^World_Link, seat: int, entry: ^
 	for &hinge, part in state.hinges do step_hinge(car.hinges[part], &hinge, body^, step)
 	for &mount, part in state.mounts do step_mount(car.mounts[part], &mount, body^, step)
 	touch_hinges(link^, level, u32(seat), car^, state, step)
-	throw_torn_parts(link, car^, state)
+	throw_torn_parts(link, entry)
 	update_recovery_timers(&state.recovery, wheels_touching(drive^), step)
 	if len(level.route_spline) >= 2 do state.progress = nearest_progress(level.route_spline, body.position, state.progress)
 	touch_bounds(level, seat, car.hull, state, events)

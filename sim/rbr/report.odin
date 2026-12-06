@@ -49,10 +49,14 @@ Struck_Body :: struct {
 Struck_Prop :: struct {
 	prop: u32, // into Level.props, one asleep
 }
+Struck_Part :: struct {
+	prop: u32, // the world's, of a part torn off a car, asleep: a Car_Seat's hinge_props or mount_props
+}
 Struck :: union #no_nil {
 	Struck_Level,
 	Struck_Body,
 	Struck_Prop,
+	Struck_Part,
 }
 
 // One world hit on the car's hull, world frame.

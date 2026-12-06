@@ -51,11 +51,13 @@ MOST_CARS :: 8 // seats; seat n is the world's slot n
 
 // One car in the sim: what it is, the tyres it drives on, how it stands now and what its last step worked out.
 Car_Seat :: struct {
-	car:     Car,
-	tyre:    Tyre, // the stage's pick, on all four wheels
-	assists: Assists,
-	state:   Car_State,
-	report:  Car_Report, // the last step's
+	car:         Car,
+	tyre:        Tyre, // the stage's pick, on all four wheels
+	assists:     Assists,
+	state:       Car_State,
+	report:      Car_Report, // the last step's
+	hinge_props: [Hinged_Part]Maybe(u32), // the world's prop each part with a hull is, held until it tears off
+	mount_props: [Mounted_Part]Maybe(u32),
 }
 
 Sim :: struct {

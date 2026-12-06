@@ -153,6 +153,10 @@ foreign world_library {
 	world_set_props :: proc(world: ^World, models: [^]Prop_Model, model_count: u32, placements: [^]Prop_Placement, count: u32) -> bool ---
 	world_set_kinds_meet :: proc(world: ^World, first, second: Kind, meet: bool) -> bool ---
 	world_keep_car_slots :: proc(world: ^World, count: u32) -> bool ---
+	// props held off the level, one per model, after the props there are, until released into an open slot; a
+	// restore puts one the snapshot does not name back held. first: the first one's index
+	world_add_held_props :: proc(world: ^World, models: [^]Prop_Model, count: u32, first: ^u32) -> bool ---
+	world_release_prop :: proc(world: ^World, index: u32, pose: ^State) -> bool ---
 	world_add_body :: proc(world: ^World, slot: u32, body: ^Free_Body, pose: ^State) -> bool ---
 	// as world_add_body, sleeping by the rule in its own slot: asleep it does not move and is fixed to every body
 	world_add_settling_body :: proc(world: ^World, slot: u32, body: ^Free_Body, pose: ^State, rule: ^Settle_Rule) -> bool ---
@@ -170,4 +174,9 @@ foreign world_library {
 	world_hits :: proc(world: ^World, out: [^]Hit, limit: u32, count: ^u32) -> bool ---
 	world_level_hits :: proc(world: ^World, out: [^]Level_Hit, limit: u32, count: ^u32) -> bool ---
 	world_prop_hits :: proc(world: ^World, out: [^]Prop_Hit, limit: u32, count: ^u32) -> bool ---
+	world_snapshot_size :: proc(world: ^World, out: ^u32) -> bool ---
+	world_snapshot :: proc(world: ^World, out: [^]u8, size: u32) -> bool ---
+	// false, and nothing changed: not one whole snapshot, or a car or body's slot taken or open otherwise than in it
+	world_restore :: proc(world: ^World, source: [^]u8, size: u32) -> bool ---
+	world_hash :: proc(world: ^World, out: ^u64) -> bool ---
 }
