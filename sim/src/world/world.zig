@@ -34,6 +34,7 @@ const gravity = 9.81; // m/s^2
 const contacts_per_body = 16;
 const lost_depth = 50; // m under the track's lowest corner where a falling prop is lost (ours) // a world's solve holds this many per body it can hold, as the 256 of 16 slots
 
+// (hole world-game-slots :tags (world) :sev missing-system :needs (world-d3-tests)) D3 and DR1 cars are slot kinds of the world, stepped inside world.step and packed in its snapshot; their games should host them around world_step as RBR does
 pub const Slot = union(enum) {
     open,
     d3: D3,

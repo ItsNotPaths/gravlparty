@@ -59,6 +59,7 @@ pub const Level = struct {
 
     // a D3 level's materials: a list of Material (import/d3.py, sim/data/materials); a DR1 surface_materials.xml gives
     // only the codes: stand-ins until fill
+    // (hole world-jpk-level :tags (world) :sev missing-system) the level loads D3 JPK tracks and surface XML and fits DR1 ground; a game layer should hand the world triangles as RBR does
     pub fn load(level: *Level, jpk_path: [*:0]const u8, materials_path: [*:0]const u8, packing: jpk.Packing) !void {
         const track = try readFile(jpk_path);
         defer allocator.free(track);

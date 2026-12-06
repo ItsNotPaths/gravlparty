@@ -64,6 +64,7 @@ fn inputs(step: usize) [max_slots]sim.Input {
     return all;
 }
 
+// (hole world-d3-tests :tags (world) :sev missing-system) the world's crash and rollback tests drive D3 hatches; they should drive hosted made-up bodies, the D3 crash tests going with D3
 fn twoCars(world: *World) !void {
     try world.level.setTrack(try level());
     for (taken, poses) |slot, pose| try expect(exports.world_add_d3_car(world, @intCast(slot), hatch_path, &pose));
