@@ -3,7 +3,7 @@
 package gravlparty
 
 when ODIN_OS == .Windows {
-	foreign import world_library "../../zig-out/lib/sim.lib"
+	foreign import world_library {"../../zig-out/lib/sim.lib", "system:ntdll.lib"} // zig's std calls ntdll directly
 } else {
 	foreign import world_library "../../zig-out/lib/libsim.a"
 }
