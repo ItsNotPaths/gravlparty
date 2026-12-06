@@ -5,12 +5,9 @@ import "core:math/linalg"
 // A car that is reset respawns: it waits frozen, the stage places it back on the road at its
 // progress in neutral, standing still, then it stays parked with the handbrake on before the driver has it back.
 
-// (hole stuck-recovery :tags (physics vehicle) :sev unchecked :needs (stage)) the stage's stuck sampling is the host's to use, as is a water trigger (the original respawned a car stuck 1 s deep in a water zone); what the game does with a car stuck or in the air over 8 s is not traced; a reset box respawns after 0.5 s with an outside assistance penalty, or, in a mode not traced, after 30 s with none; ledger: ledger/car.txt
-
 RESPAWN_DELAY :: 0.5 // s frozen before the placement
 RESPAWN_HOLD :: 4.0 // s parked after it
 TILT_AIRBORNE :: 1.0 // s in the air after which the placement puts the car down tilted
-RESET_SPEED :: 1.5 // m/s, a driver can ask for a reset only slower than this
 PLACEMENT_HEIGHT :: 0.4 // m above the road
 ROAD_SEARCH :: 10 // m above and below the route where a respawn looks for the road
 // quaternion part about the road's direction, a roll of about 29 degrees; guess: why is not known
@@ -49,13 +46,6 @@ update_recovery_timers :: proc(state: ^Recovery_State, wheels_touching: int, ste
 // A new car starts parked, as after a respawn.
 rest_recovery :: proc() -> Recovery_State {
 	return {phase = Parked{hold = RESPAWN_HOLD}}
-}
-
-// The driver's reset: refused while the car moves.
-ask_reset :: proc(state: ^Recovery_State, speed: f32) -> bool {
-	if speed > RESET_SPEED do return false
-	request_respawn(state)
-	return true
 }
 
 // Facing along the route spline, level across it, above the road found at the spline there, or above the spline

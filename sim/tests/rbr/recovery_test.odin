@@ -61,16 +61,6 @@ new_car_starts_parked_for_the_hold :: proc(test: ^testing.T) {
 }
 
 @(test)
-driver_reset_only_when_nearly_still :: proc(test: ^testing.T) {
-	state: sim.Recovery_State
-	testing.expect(test, !sim.ask_reset(&state, 2))
-	testing.expect_value(test, state.phase, sim.Recovery_Phase(sim.Driving{}))
-	testing.expect(test, sim.ask_reset(&state, 1))
-	_, waiting := state.phase.(sim.Respawning)
-	testing.expect(test, waiting)
-}
-
-@(test)
 placed_car_faces_along_the_road_above_it :: proc(test: ^testing.T) {
 	line := straight_route()
 	position, orientation := sim.place_car(line[:], 3.5, [3]f32{7, 0, 1}, false)
