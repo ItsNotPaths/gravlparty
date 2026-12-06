@@ -822,7 +822,7 @@ fn placeAt(model: u32, x: f32, y: f32, z: f32) exports.PropPlacement {
 // the slot the prop is awake in
 fn propSlot(world: *const World, index: u32) ?u32 {
     return switch (world.props.places[index]) {
-        .placed, .asleep, .loose, .lost => null,
+        .placed, .asleep, .loose, .lost, .held => null,
         .awake => |slot| slot,
     };
 }
@@ -972,6 +972,88 @@ test "a rollback crosses a solid body's sleep, the same bits" {
         try expect(world.hash() == hash);
     }
     try expect(world.slots[2].free.rest.asleep);
+}
+
+test "a rollback crosses a held prop's release both ways, the same bits" {
+    var world = try World.init(max_slots);
+    defer world.deinit();
+    try world.level.setTrack(try level());
+    const held = [1]exports.PropModel{propModel(25)};
+    var first: u32 = undefined;
+    try expect(exports.world_add_held_props(&world, &held, 1, &first));
+    const none: [max_slots]sim.Input = @splat(.{});
+    var before_buffer: [max_snapshot_size]u8 = undefined;
+    const before = saveWorld(&world, &before_buffer);
+    for (0..5) |_| world.step(&none, dt);
+    try expect(exports.world_release_prop(&world, first, &boxAt(0, 0, 2)));
+    var hashes: [400]u64 = undefined;
+    for (&hashes) |*hash| {
+        world.step(&none, dt);
+        hash.* = world.hash();
+    }
+    try expect(world.props.places[first] == .asleep); // it slept again and handed its slot back
+    var after_buffer: [max_snapshot_size]u8 = undefined;
+    const after = saveWorld(&world, &after_buffer);
+
+    try expect(world.restore(before));
+    try expect(world.props.places[first] == .held);
+    try expect(world.restore(after));
+    try expect(world.hash() == hashes[hashes.len - 1]);
+    try expect(world.restore(before));
+    for (0..5) |_| world.step(&none, dt);
+    try expect(exports.world_release_prop(&world, first, &boxAt(0, 0, 2)));
+    for (hashes) |hash| {
+        world.step(&none, dt);
+        try expect(world.hash() == hash);
+    }
+}
+
+test "a held prop is outside the world and takes no slot; the level's props keep their places when one is added" {
+    var world = try World.init(max_slots);
+    defer world.deinit();
+    const placements = [1]exports.PropPlacement{placeAt(0, 0, -8, post_rest)};
+    try coastAtProps(&world, &.{propModel(25)}, &placements);
+    const none: [max_slots]sim.Input = @splat(.{});
+    var awake_in: ?u32 = null;
+    for (0..40) |_| {
+        world.step(&none, dt);
+        awake_in = awake_in orelse propSlot(&world, 0);
+    }
+    const slot = awake_in orelse return error.NeverWoke;
+    const held = [2]exports.PropModel{ propModel(25), propModel(25) };
+    var first: u32 = undefined;
+    try expect(exports.world_add_held_props(&world, &held, 2, &first));
+    try expect(first == 1);
+    try expect(world.props.places[0] == .awake and world.props.places[0].awake == slot);
+    var state: sim.State = undefined;
+    try expect(!exports.world_get_prop_state(&world, first, &state));
+    for (world.slots) |occupant| if (occupant == .prop) try expect(occupant.prop.index == 0);
+    for (0..40) |_| world.step(&none, dt);
+    try expect(world.props.places[first] == .held and world.props.places[first + 1] == .held);
+}
+
+test "the C ABI releases only a held prop, at a pose a step can take, into an open slot" {
+    var world = try World.init(1);
+    defer world.deinit();
+    try world.level.setTrack(try level());
+    var loose = propModel(25);
+    loose.loose = true;
+    var first: u32 = undefined;
+    try expect(!exports.world_add_held_props(&world, &[1]exports.PropModel{loose}, 1, &first));
+    try expect(!exports.world_add_held_props(&world, &[1]exports.PropModel{propModel(25)}, 0, &first));
+    try expect(!exports.world_add_held_props(&world, &[1]exports.PropModel{propModel(25)}, 1, null));
+    try expect(world.props.places.len == 0);
+    try expect(exports.world_add_held_props(&world, &[2]exports.PropModel{ propModel(25), propModel(25) }, 2, &first));
+
+    var broken = boxAt(0, 0, 2);
+    broken.position[0] = std.math.nan(f32);
+    try expect(!exports.world_release_prop(&world, first, &broken));
+    try expect(!exports.world_release_prop(&world, first + 2, &boxAt(0, 0, 2))); // past the props
+    try expect(!exports.world_release_prop(&world, first, null));
+    try expect(exports.world_release_prop(&world, first, &boxAt(0, 0, 2)));
+    try expect(!exports.world_release_prop(&world, first, &boxAt(0, 0, 2))); // awake, not held
+    try expect(!exports.world_release_prop(&world, first + 1, &boxAt(3, 0, 2))); // the one slot is taken
+    try expect(world.props.places[first + 1] == .held);
 }
 
 test "the C ABI refuses a settling body's rule it cannot use" {

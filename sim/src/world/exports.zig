@@ -420,7 +420,7 @@ pub const PropPlacement = extern struct {
     axes: [3][3]f32, // rows: left, back, up
 };
 
-// the level's props, all asleep where placed; the old ones go, awake ones too. false and nothing changed: a null
+// the level's props, all asleep where placed; the old ones go, awake and held ones too. false and nothing changed: a null
 // pointer, no models or more than max_props props, a model past the models, a body a step cannot take, a placement
 // or settle value not finite, a negative settle value, a settle out of range
 pub export fn world_set_props(world: ?*World, models: ?[*]const PropModel, model_count: u32, placements: ?[*]const PropPlacement, count: u32) bool {
@@ -481,7 +481,7 @@ pub export fn world_get_prop_state(world: ?*const World, index: u32, out: ?*sim_
         .asleep => |pose| sim_model.toAbi(pose),
         .awake => |slot| sim_model.toAbi(target.slots[slot].prop.state),
         .loose => |place| sim_model.toAbi(target.loose_props[place].?.state),
-        .lost => return false,
+        .lost, .held => return false,
     };
     return true;
 }
@@ -505,6 +505,35 @@ pub export fn world_slot_prop(world: ?*const World, slot: u32, index: ?*u32) boo
         .open, .d3, .dr1, .free, .hosted => return false,
     }
     return true;
+}
+
+// props held off the level, one per model, after the props there are, as a car's parts that can come off; each
+// waits outside the world until world_release_prop. A restore puts one the snapshot does not name back held, so a
+// rollback crosses a release. first: the first one's index. false and nothing changed: a null pointer, past
+// max_props in all, a model world_set_props refuses, or a loose one: a held prop is in rollback
+pub export fn world_add_held_props(world: ?*World, models: ?[*]const PropModel, count: u32, first: ?*u32) bool {
+    const target = world orelse return false;
+    const given = (models orelse return false)[0..count];
+    const result = first orelse return false;
+    if (count == 0 or count > max_props - target.props.places.len) return false;
+    const held = allocator.alloc(world_model.PropModel, count) catch return false;
+    defer allocator.free(held);
+    const arena = target.props.memory.allocator();
+    for (held, given) |*model, model_given| {
+        if (model_given.loose) return false;
+        model.* = .{ .body = copyBody(model_given.body, arena) catch return false, .settle = settleOf(model_given.settle) catch return false, .ground = model_given.ground, .loose = false };
+    }
+    result.* = target.addHeldProps(held) catch return false;
+    return true;
+}
+
+// a held prop into the world at the pose, awake, in the lowest open slot past the cars' kept ones. false and nothing
+// changed: a null pointer, a prop past the props or not held, a pose that would break a step, or no slot open
+pub export fn world_release_prop(world: ?*World, index: u32, pose: ?*const sim_model.State) bool {
+    const target = world orelse return false;
+    const start = pose orelse return false;
+    if (index >= target.props.places.len or target.props.places[index] != .held or !sim_model.validState(start.*)) return false;
+    return target.releaseProp(index, sim_model.fromAbi(start.*));
 }
 
 // keeps the lowest count slots for cars: no prop wakes into one; a match's setting, before its first step. false: a

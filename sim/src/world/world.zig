@@ -137,16 +137,16 @@ pub const Settle = union(enum) {
 pub const Rest = struct { still: f32 = 0, asleep: bool = false };
 
 // where a level prop is: asleep where the level placed it, asleep at a pose it was moved to, awake in a slot, awake
-// in a loose place, or lost: fallen off the level, gone. Asleep it has no motion and is a static to every body its
-// kind meets
-pub const PropPlace = union(enum) { placed, asleep: body_model.State, awake: u32, loose: u32, lost };
+// in a loose place, or lost: fallen off the level, gone; or held off the level until released, as a car's part. Asleep
+// it has no motion and is a static to every body its kind meets
+pub const PropPlace = union(enum) { placed, asleep: body_model.State, awake: u32, loose: u32, lost, held };
 
 // a level's props: their kinds, where the level placed each one and where each one is
 pub const Props = struct {
     memory: std.heap.ArenaAllocator = .init(allocator), // the models' hulls
     models: []PropModel = &.{},
     model_of: []u32 = &.{}, // per prop, into models
-    placements: []body_model.State = &.{}, // per prop, with no motion
+    placements: []body_model.State = &.{}, // per prop the level placed, with no motion; the props past them start held
     places: []PropPlace = &.{},
 };
 
@@ -351,7 +351,7 @@ pub const World = struct {
         return switch (world.props.places[index]) {
             .placed => &world.props.placements[index],
             .asleep => |*pose| pose,
-            .awake, .loose, .lost => null,
+            .awake, .loose, .lost, .held => null,
         };
     }
 
@@ -493,12 +493,54 @@ pub const World = struct {
     // a sleeping prop into the lowest open slot past the cars' kept ones, falling as the others did this step; false:
     // no slot open, it stays asleep and a static for this contact
     fn wake(world: *World, index: u32, dt: f32) bool {
-        const slot = for (world.slots[world.car_slots..], world.car_slots..) |slot, slot_index| {
-            if (slot == .open) break slot_index;
-        } else return false;
+        const slot = world.openPropSlot() orelse return false;
         var prop: PropSlot = .{ .index = index, .state = world.sleepingPose(index).?.*, .still = 0 };
         prop.fall(dt);
         world.slots[slot] = .{ .prop = prop };
+        world.props.places[index] = .{ .awake = @intCast(slot) };
+        return true;
+    }
+
+    fn openPropSlot(world: *const World) ?usize {
+        return for (world.slots[world.car_slots..], world.car_slots..) |slot, slot_index| {
+            if (slot == .open) break slot_index;
+        } else null;
+    }
+
+    // where a restore puts a prop the snapshot does not name
+    fn startPlace(world: *const World, index: usize) PropPlace {
+        return if (index < world.props.placements.len) .placed else .held;
+    }
+
+    // props held off the level, one per model, after the props there are; the first one's index. The models' hulls
+    // are the props' memory's. On an error nothing changed
+    pub fn addHeldProps(world: *World, models: []const PropModel) !u32 {
+        const arena = world.props.memory.allocator();
+        const old = world.props;
+        const count = old.places.len + models.len;
+        const room: Room = try .init(world.memory.allocator(), world.slots.len, count);
+        const all_models = try arena.alloc(PropModel, old.models.len + models.len);
+        const model_of = try arena.alloc(u32, count);
+        const places = try arena.alloc(PropPlace, count);
+        @memcpy(all_models[0..old.models.len], old.models);
+        @memcpy(all_models[old.models.len..], models);
+        @memcpy(model_of[0..old.places.len], old.model_of);
+        for (model_of[old.places.len..], old.models.len..) |*model, index| model.* = @intCast(index);
+        @memcpy(places[0..old.places.len], old.places);
+        @memset(places[old.places.len..], .held);
+        world.props.models = all_models;
+        world.props.model_of = model_of;
+        world.props.places = places;
+        world.room = room;
+        world.boxAllSleepers();
+        return @intCast(old.places.len);
+    }
+
+    // a held prop awake at state in the lowest open slot past the cars' kept ones; false, and it stays held: no slot
+    // open
+    pub fn releaseProp(world: *World, index: u32, state: body_model.State) bool {
+        const slot = world.openPropSlot() orelse return false;
+        world.slots[slot] = .{ .prop = .{ .index = index, .state = state, .still = 0 } };
         world.props.places[index] = .{ .awake = @intCast(slot) };
         return true;
     }
@@ -860,7 +902,7 @@ pub const World = struct {
         var count = world.movedCount();
         pack.move(&count, &cursor, .save);
         for (world.props.places, 0..) |*place, index| if (world.inRollback(@intCast(index))) switch (place.*) {
-            .placed, .awake, .loose, .lost => {},
+            .placed, .awake, .loose, .lost, .held => {},
             .asleep => |*pose| saveMoved(@intCast(index), pose, &cursor),
         };
         count = world.lostCount();
@@ -919,7 +961,7 @@ pub const World = struct {
         if (!world.restorable(source)) return false;
         var cursor = source.ptr;
         for (world.props.places, 0..) |*place, index| if (world.inRollback(@intCast(index))) {
-            place.* = .placed;
+            place.* = world.startPlace(index);
         };
         for (world.slots, 0..) |*slot, slot_index| {
             const kind = std.enums.fromInt(Kind, cursor[0]).?; // restorable checked it
@@ -1037,7 +1079,7 @@ pub const World = struct {
         pack.move(&count, &cursor, .save);
         hasher.update(bytes[0..4]);
         for (world.props.places, 0..) |*place, index| if (world.inRollback(@intCast(index))) switch (place.*) {
-            .placed, .awake, .loose, .lost => {},
+            .placed, .awake, .loose, .lost, .held => {},
             .asleep => |*pose| {
                 cursor = &bytes;
                 saveMoved(@intCast(index), pose, &cursor);
