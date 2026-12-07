@@ -156,6 +156,21 @@ entering_bounds_is_reported_once_per_quad :: proc(test: ^testing.T) {
 	testing.expect_value(test, events.list[2], sim.Event(sim.Bounds_Entered{2, 0}))
 }
 
+// a wall seen from above as a line, its ends twice: met when the car's box reaches it, from either side
+@(test)
+a_bounds_line_is_met_when_the_car_reaches_it :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	level := bounds_level({{{5, -20}, {5, 20}, {5, 20}, {5, -20}}, "wall"})
+	events: sim.Events
+	state := car_at({0, 0, 0})
+	// half a metre short, touching, through, clear past it, back onto it
+	for place in ([?][2]f32{{3.5, 0}, {4.5, 0}, {6, 0}, {10, 0}, {6, 0}}) {
+		state.body.position = {place.x, place.y, 0}
+		sim.touch_bounds(level, 2, box_hull(), &state, &events)
+	}
+	testing.expect_value(test, events.count, 2)
+}
+
 // a car turned 45 degrees: its box's reach seen from above touches the quad, the car itself does not, until it moves
 // a little closer
 @(test)

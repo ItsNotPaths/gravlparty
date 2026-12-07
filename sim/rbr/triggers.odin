@@ -36,7 +36,7 @@ Soft_Push :: struct {
 
 // An area seen from above, reaching up and down without end.
 Bounds_Quad :: struct {
-	corners: [4][2]f32, // round the quad, either way
+	corners: [4][2]f32, // round the quad, either way; a wall is a line, its ends twice: from, to, to, from
 	name:    string, // the host's
 }
 
