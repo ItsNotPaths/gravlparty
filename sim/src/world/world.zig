@@ -1,20 +1,14 @@
 // The world of a match: one level and its cars in fixed slots (ws.md, workstream W). Made for an authoritative
 // server with client rollback: every peer steps the same inputs by slot, restores the server's snapshots and
 // compares hashes. Joins and leaves happen on steps the server has confirmed, so a rollback never crosses one: a
-// restore needs the same slots taken. The world's level is a D3 level; a DR1 car borrows what its materials lack.
+// restore needs the same slots taken. Each game hosts its own cars around step, in hosted slots.
 // Free bodies: solid ones take a slot and are in rollback; loose ones are not, and never push a solid one. Level props
 // sleep where they lie, as statics, until a contact wakes one into a slot; the sleep rule hands the slot back. A loose
 // prop is a loose body's kind: asleep it is nothing to a solid body, and it wakes into a loose place.
 const std = @import("std");
 const sim_model = @import("../sim.zig");
 const body_model = @import("../shared/body.zig");
-const force = @import("../d3/force.zig");
-const dr1_car = @import("../dr1/car.zig");
-const dr1_ground = @import("../dr1/ground.zig");
-const spec = @import("../dr1/spec.zig");
 const pack = @import("../shared/pack.zig");
-const Car = @import("../car.zig").Car;
-const Material = @import("../material.zig").Material;
 const Level = @import("level.zig").Level;
 const mesh_model = @import("../shared/mesh.zig");
 const chassis = @import("../shared/chassis.zig");
@@ -25,20 +19,16 @@ const cast_model = @import("cast.zig");
 const solver = @import("solver.zig");
 
 const allocator = sim_model.allocator;
-const Input = sim_model.Input;
 
-pub const max_slot_count = 256; // cars and solid bodies; each world takes its own count, as 16 for D3, 64 for RBR
+pub const max_slot_count = 256; // cars and solid bodies; each world takes its own count, as 8 for a Sim's seats, 64 for RBR
 pub const max_loose = 16;
 pub const max_loose_props = 64; // awake at once; RBR's cones and signs run to hundreds a stage
 const gravity = 9.81; // m/s^2
 const contacts_per_body = 16;
 const lost_depth = 50; // m under the track's lowest corner where a falling prop is lost (ours) // a world's solve holds this many per body it can hold, as the 256 of 16 slots
 
-// (hole world-game-slots :tags (world) :sev missing-system) D3 and DR1 cars are slot kinds of the world, stepped inside world.step and packed in its snapshot; their games should host them around world_step as RBR does
 pub const Slot = union(enum) {
     open,
-    d3: D3,
-    dr1: Dr1,
     free: Free, // a solid body
     prop: PropSlot, // an awake level prop
     hosted: Free, // a car its host steps, as RBR's in Odin: its velocity before the solve, its move after; the world only solves its contacts
@@ -61,7 +51,7 @@ pub const Touch = struct { point: V3, normal: V3, depth: f32, velocity: V3, on: 
 fn slotKind(slot: Slot) contact.Kind {
     return switch (slot) {
         .open => unreachable, // a caster's slot holds a body
-        .d3, .dr1, .hosted => .car,
+        .hosted => .car,
         .free => .free,
         .prop => .prop,
     };
@@ -166,35 +156,17 @@ pub const PropSlot = struct {
     }
 };
 
-pub const D3 = struct {
-    car: Car,
-    state: force.State,
-    files: std.heap.ArenaAllocator, // holds the car when it came from a file
-};
-
-// steps as sim_step does, on the world's tick; outside the car pairs: DR1's car-on-car was never ported
-pub const Dr1 = struct {
-    car: Car,
-    game: sim_model.Dr1, // its state, its ground materials on the level
-    materials: []const Material, // its own, to borrow from on the level
-    files: std.heap.ArenaAllocator, // holds car and materials
-};
-
 const Kind = std.meta.Tag(Slot);
-const d3_size = pack.packedSize(force.State);
-const dr1_size = pack.packedSize(dr1_car.State);
 const free_size = pack.packedSize(body_model.State);
 const solid_size = free_size + pack.packedSize(Rest);
 const prop_size = pack.packedSize(PropSlot);
-pub const max_slot_size: u32 = 1 + @max(d3_size, dr1_size, free_size, prop_size); // its kind, then its state
+pub const max_slot_size: u32 = 1 + @max(solid_size, prop_size); // its kind, then its state
 const moved_size = 4 + free_size; // a moved prop in the snapshot: its index, its pose
 const lost_size = 4; // a lost prop in the snapshot: its index
 
 fn stateSize(slot: Slot) u32 {
     return switch (slot) {
         .open => 0,
-        .d3 => d3_size,
-        .dr1 => dr1_size,
         .free => solid_size,
         .hosted => free_size,
         .prop => prop_size,
@@ -210,15 +182,6 @@ fn collideAll(world_level: *Level, meets: contact.Meets, bodies: []const contact
     return found[0..count];
 }
 
-
-// a DR1 car's ground materials on level, by the track's material index; none without a track
-fn dr1Ground(own: []const Material, level: *const Level) ![]dr1_ground.Material {
-    if (level.track == null) return &.{};
-    const views = try allocator.alloc(Material, level.materials.len);
-    defer allocator.free(views);
-    sim_model.fitMaterials(.dr1, own, level.materials, views);
-    return sim_model.dr1Ground(views);
-}
 
 pub const World = struct {
     memory: std.heap.ArenaAllocator, // the slots and the room, sized once
@@ -332,11 +295,10 @@ pub const World = struct {
         for (0..world.props.places.len) |index| world.boxSleeper(@intCast(index));
     }
 
-    // a slot's body in the pairs: a D3 car with a hull, a solid body, an awake prop
+    // a slot's body in the pairs: a hosted car, a solid body, an awake prop
     fn pairBody(world: *World, slot: *Slot) ?contact.Body {
         return switch (slot.*) {
-            .open, .dr1 => null,
-            .d3 => |*d3| if (d3.car.hull) |hull| .of(d3.car.rigid(), hull, &d3.state.body, .car) else null,
+            .open => null,
             .free => |*free| if (free.rest.asleep) free.contactBody().fixed() else free.contactBody(),
             .hosted => |*hosted| .of(hosted.body.rigid(), hosted.body.hull, &hosted.state, .car),
             .prop => |*prop| .of(world.propModel(prop.index).body.rigid(), world.propModel(prop.index).body.hull, &prop.state, .prop),
@@ -590,13 +552,6 @@ pub const World = struct {
         free.rest = .{ .asleep = true };
     }
 
-    // a D3 car at rest at the pose in an open slot; the slot owns files
-    pub fn addD3(world: *World, slot: usize, car: Car, files: std.heap.ArenaAllocator, pose: body_model.State) void {
-        var state: force.State = .{ .body = pose, .engine = .{ .rate = car.engine.idle, .mean = car.engine.idle } };
-        force.rest(car, &state);
-        world.slots[slot] = .{ .d3 = .{ .car = car, .state = state, .files = files } };
-    }
-
     // a solid body in an open slot
     pub fn addFree(world: *World, slot: usize, free: Free) void {
         world.slots[slot] = .{ .free = free };
@@ -617,71 +572,23 @@ pub const World = struct {
         world.loose[index] = null;
     }
 
-    // a DR1 car at rest at the pose, undamaged, in an open slot, at the level's sea level; the slot owns files
-    pub fn addDr1(world: *World, slot: usize, car: Car, materials: []const Material, files: std.heap.ArenaAllocator, pose: [4][4]f32) !void {
-        const track_materials = try dr1Ground(materials, &world.level);
-        const state = spec.init(car, pose, spec.seaLevelRaw(world.level.sea_level), spec.undamaged);
-        world.slots[slot] = .{ .dr1 = .{ .car = car, .game = .{ .state = state, .track_materials = track_materials }, .materials = materials, .files = files } };
-    }
-
-    // a D3 level; the DR1 cars fit to it. On an error the old level and its fits stay
-    pub fn loadTrack(world: *World, jpk_path: [*:0]const u8, materials_path: [*:0]const u8) !void {
-        var next: Level = .{};
-        errdefer next.deinit();
-        try next.load(jpk_path, materials_path, .d3);
-        try world.setLevel(next);
-    }
-
     // a level handed over as triangles (Level.setTriangles). On an error the old level stays
     pub fn setTriangles(world: *World, triangles: []const mesh_model.Triangle, surfaces: []const contact.Surface) !void {
         var next: Level = .{};
         errdefer next.deinit();
         try next.setTriangles(triangles, surfaces);
-        try world.setLevel(next);
+        world.setLevel(next);
     }
 
-    // a D3 or DR1 car in a slot: their wheels read a track's materials
-    pub fn hasGameWheels(world: *const World) bool {
-        for (world.slots) |slot| switch (slot) {
-            .open, .free, .prop, .hosted => {},
-            .d3, .dr1 => return true,
-        };
-        return false;
-    }
-
-    // the world takes level, and the DR1 cars fit to it; on an error nothing changed and level stays the caller's.
-    // A level with no tyres for the D3 and DR1 wheels is refused while one of their cars is in
-    pub fn setLevel(world: *World, level: Level) !void {
-        if (level.tyres == .own and world.hasGameWheels()) return error.CarsNeedTyres;
-        const fits = try allocator.alloc([]dr1_ground.Material, world.slots.len);
-        defer allocator.free(fits);
-        @memset(fits, &.{});
-        errdefer for (fits) |fit| allocator.free(fit);
-        for (world.slots, fits) |slot, *fit| switch (slot) {
-            .open, .d3, .free, .prop, .hosted => {},
-            .dr1 => |dr1| fit.* = try dr1Ground(dr1.materials, &level),
-        };
+    // the world takes level, the old one goes
+    pub fn setLevel(world: *World, level: Level) void {
         world.level.deinit();
         world.level = level;
-        for (world.slots, fits) |*slot, fit| switch (slot.*) {
-            .open, .d3, .free, .prop, .hosted => {},
-            .dr1 => |*dr1| {
-                allocator.free(dr1.game.track_materials);
-                dr1.game.track_materials = fit;
-                dr1.game.state.sea_level_raw = spec.seaLevelRaw(level.sea_level);
-                dr1.game.state.aerodynamics.sea_level_raw = dr1.game.state.sea_level_raw;
-            },
-        };
     }
 
     pub fn remove(world: *World, slot: usize) void {
         switch (world.slots[slot]) {
             .open => {},
-            .d3 => |*d3| d3.files.deinit(),
-            .dr1 => |*dr1| {
-                allocator.free(dr1.game.track_materials);
-                dr1.files.deinit();
-            },
             .free, .hosted => |*free| free.files.deinit(),
             .prop => |prop| { // asleep where it is
                 var pose = prop.state;
@@ -694,23 +601,19 @@ pub const World = struct {
         world.slots[slot] = .open;
     }
 
-    // each body's own step in slot order (a car's vehicle step, a solid body's fall; a hosted car's host stepped it); then one solve over every
-    // contact, the level's and the pairs', so a body held between a wall and another is solved against both; then the
-    // solid bodies move and the still props sleep. The loose bodies are not stepped: a rollback steps again, they are
-    // not in it (stepLoose)
-    pub fn step(world: *World, inputs: []const Input, dt: f32) void {
-        std.debug.assert(inputs.len == world.slots.len);
-        for (world.slots, inputs) |*slot, input| switch (slot.*) {
-            .open => {},
-            .d3 => |*d3| sim_model.stepD3Vehicle(d3.car, &d3.state, &world.level, input, dt),
-            .dr1 => |*dr1| if (world.level.track) |*track| dr1.game.step(dr1.car, track, input, dt), // DR1 needs a mesh
+    // each body's own step in slot order (a solid body's fall; a hosted car's host stepped it); then one solve over
+    // every contact, the level's and the pairs', so a body held between a wall and another is solved against both; then
+    // the solid bodies move and the still props sleep. The loose bodies are not stepped: a rollback steps again, they
+    // are not in it (stepLoose)
+    pub fn step(world: *World, dt: f32) void {
+        for (world.slots) |*slot| switch (slot.*) {
+            .open, .hosted => {},
             .free => |*free| if (!free.rest.asleep) free.fall(dt),
             .prop => |*prop| prop.fall(dt),
-            .hosted => {},
         };
         world.collideSolid(dt);
         for (world.slots, 0..) |*slot, slot_index| switch (slot.*) {
-            .open, .d3, .dr1, .hosted => {},
+            .open, .hosted => {},
             .free => |*free| if (!free.rest.asleep) {
                 free.move(dt);
                 world.settleSolid(slot_index, dt);
@@ -933,8 +836,6 @@ pub const World = struct {
         cursor.* += 1;
         switch (slot.*) {
             .open => {},
-            .d3 => |*d3| pack.move(&d3.state, cursor, .save),
-            .dr1 => |*dr1| pack.move(&dr1.game.state, cursor, .save),
             .free => |*free| {
                 pack.move(&free.state, cursor, .save);
                 pack.move(&free.rest, cursor, .save);
@@ -969,8 +870,6 @@ pub const World = struct {
             cursor += 1;
             switch (kind) {
                 .open => slot.* = .open,
-                .d3 => pack.move(&slot.d3.state, &cursor, .load),
-                .dr1 => pack.move(&slot.dr1.game.state, &cursor, .load),
                 .free => {
                     pack.move(&slot.free.state, &cursor, .load);
                     pack.move(&slot.free.rest, &cursor, .load);
@@ -1016,8 +915,6 @@ pub const World = struct {
             cursor += 1;
             const size = switch (kind) {
                 .open => 0,
-                .d3 => d3_size,
-                .dr1 => dr1_size,
                 .free => solid_size,
                 .hosted => free_size,
                 .prop => prop_size,
@@ -1026,8 +923,6 @@ pub const World = struct {
             const state_start = cursor;
             const fits = switch (kind) {
                 .open => true,
-                .d3 => pack.fits(force.State, &cursor),
-                .dr1 => pack.fits(dr1_car.State, &cursor),
                 .free => pack.fits(body_model.State, &cursor) and pack.fits(Rest, &cursor),
                 .hosted => pack.fits(body_model.State, &cursor),
                 .prop => pack.fits(PropSlot, &cursor) and world.claim(std.mem.readInt(u32, state_start[0..4], .little)),
@@ -1101,5 +996,5 @@ pub const World = struct {
 };
 
 comptime {
-    std.debug.assert(@backingInt(Kind.open) == 0 and @backingInt(Kind.d3) == 1 and @backingInt(Kind.dr1) == 2 and @backingInt(Kind.free) == 3 and @backingInt(Kind.prop) == 4 and @backingInt(Kind.hosted) == 5); // the snapshot's kind bytes
+    std.debug.assert(@backingInt(Kind.open) == 0 and @backingInt(Kind.free) == 1 and @backingInt(Kind.prop) == 2 and @backingInt(Kind.hosted) == 3); // the snapshot's kind bytes
 }

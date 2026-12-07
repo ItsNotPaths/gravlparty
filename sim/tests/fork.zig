@@ -26,6 +26,13 @@ fn at(position: V3, axes: [3]V3) body.State {
 
 const car_surface: contact.Surface = .{ .friction = hatch.hull.?.friction, .softness = hatch.hull.?.softness };
 
+// seat 0's input, the other seats empty
+fn stepAlone(state: *sim.Sim, seat_input: sim.Input, step_dt: f32) bool {
+    var inputs: [sim.most_seats]sim.Input = @splat(.{});
+    inputs[0] = seat_input;
+    return sim.sim_step(state, &inputs, inputs.len, step_dt);
+}
+
 fn car(state: *body.State) contact.Body {
     return .of(hatch.rigid(), hatch.hull.?, state, .car);
 }
@@ -110,11 +117,11 @@ fn moving(position: V3, axes: [3]V3, speed: f32) body.State {
 fn together(sim_a: *sim.Sim, sim_b: *sim.Sim, input: sim.Input, steps: usize) !f32 {
     var worst: f32 = 0;
     for (0..steps) |_| {
-        try expect(sim.sim_step(sim_a, &input, dt));
-        try expect(sim.sim_step(sim_b, &.{}, dt));
+        try expect(stepAlone(sim_a, input, dt));
+        try expect(stepAlone(sim_b, .{}, dt));
         try expect(fork.exports.sim_collide_cars(&[_]?*sim.Sim{ sim_a, sim_b }, 2, dt));
         var out: [contact.max_contacts]contact.Pair = undefined;
-        for (contact.collide(&.{ car(&sim_a.game.d3.body), car(&sim_b.game.d3.body) }, .{}, &out, dt)) |pair| worst = @max(worst, pair.contact.depth);
+        for (contact.collide(&.{ car(&sim_a.seats[0].?.game.d3.body), car(&sim_b.seats[0].?.game.d3.body) }, .{}, &out, dt)) |pair| worst = @max(worst, pair.contact.depth);
     }
     return worst;
 }
@@ -127,32 +134,32 @@ test "head on at equal speed: the momentum stays, the cars separate" {
 }
 
 test "a car pushes a car at rest from the side: no more than 5 cm in" {
-    var pusher: sim.Sim = .{};
-    pusher.game.d3.body.position = .{ -3, 0, 0.39 };
-    pusher.game.d3.body.axes = .{ .{ 0, 1, 0 }, .{ -1, 0, 0 }, .{ 0, 0, 1 } }; // forward along +x
-    var rest: sim.Sim = .{};
+    var pusher = try sim.Sim.withMadeUpCar();
+    pusher.seats[0].?.game.d3.body.position = .{ -3, 0, 0.39 };
+    pusher.seats[0].?.game.d3.body.axes = .{ .{ 0, 1, 0 }, .{ -1, 0, 0 }, .{ 0, 0, 1 } }; // forward along +x
+    var rest = try sim.Sim.withMadeUpCar();
     const worst = try together(&pusher, &rest, .{ .throttle = 1, .gear = 1 }, 75);
     try expect(worst < 0.05);
-    try expect(rest.game.d3.body.position[0] > 0.5); // pushed along
+    try expect(rest.seats[0].?.game.d3.body.position[0] > 0.5); // pushed along
 }
 
 test "a car on the roof of another does not sink through" {
-    var bottom: sim.Sim = .{};
-    var top: sim.Sim = .{};
-    top.game.d3.body.position[2] += 0.85 + 0.07 + range + 0.05;
+    var bottom = try sim.Sim.withMadeUpCar();
+    var top = try sim.Sim.withMadeUpCar();
+    top.seats[0].?.game.d3.body.position[2] += 0.85 + 0.07 + range + 0.05;
     const worst = try together(&bottom, &top, .{}, 50);
     try expect(worst < 0.05);
-    try expect(top.game.d3.body.position[2] - bottom.game.d3.body.position[2] > 0.85 + 0.07); // the cores stay apart
+    try expect(top.seats[0].?.game.d3.body.position[2] - bottom.seats[0].?.game.d3.body.position[2] > 0.85 + 0.07); // the cores stay apart
 }
 
 // a hatch on flat ground, settled, then rolling forward at km/h
 fn launch(start_x: f32, start_y: f32, axes: [3]V3, kilometres_per_hour: f32) !sim.Sim {
-    var launched: sim.Sim = .{};
-    launched.game.d3.body.position = .{ start_x, start_y, 0.39 };
-    launched.game.d3.body.axes = axes;
-    for (0..25) |_| try expect(sim.sim_step(&launched, &.{}, dt));
-    launched.game.d3.body.velocity = -axes[1] * @as(V3, @splat(kilometres_per_hour / 3.6));
-    for (&launched.game.d3.wheels, hatch.wheels) |*wheel_state, fitted| wheel_state.spin = kilometres_per_hour / 3.6 / fitted.radius;
+    var launched = try sim.Sim.withMadeUpCar();
+    const pose: sim.State = .{ .position = .{ start_x, start_y, 0.39 }, .axes = .{ axes[0], axes[1], axes[2] }, .velocity = @splat(0), .angular_velocity = @splat(0) };
+    try expect(sim.sim_set_state(&launched, 0, &pose));
+    for (0..25) |_| try expect(stepAlone(&launched, .{}, dt));
+    launched.seats[0].?.game.d3.body.velocity = -axes[1] * @as(V3, @splat(kilometres_per_hour / 3.6));
+    for (&launched.seats[0].?.game.d3.wheels, hatch.wheels) |*wheel_state, fitted| wheel_state.spin = kilometres_per_hour / 3.6 / fitted.radius;
     return launched;
 }
 
@@ -166,12 +173,12 @@ const Crash = struct {
 // both coasting in neutral for 3 s
 fn crash(sim_a: *sim.Sim, sim_b: *sim.Sim) !Crash {
     var result: Crash = .{};
-    const line = sim_b.game.d3.body.position - sim_a.game.d3.body.position;
+    const line = sim_b.seats[0].?.game.d3.body.position - sim_a.seats[0].?.game.d3.body.position;
     for (0..75) |_| {
-        try expect(sim.sim_step(sim_a, &.{}, dt));
-        try expect(sim.sim_step(sim_b, &.{}, dt));
-        const body_a = &sim_a.game.d3.body;
-        const body_b = &sim_b.game.d3.body;
+        try expect(stepAlone(sim_a, .{}, dt));
+        try expect(stepAlone(sim_b, .{}, dt));
+        const body_a = &sim_a.seats[0].?.game.d3.body;
+        const body_b = &sim_b.seats[0].?.game.d3.body;
         try expect(fork.exports.sim_collide_cars(&[_]?*sim.Sim{ sim_a, sim_b }, 2, dt));
         result.overlap = @max(result.overlap, overlap(body_a, body_b));
         var out: [contact.max_contacts]contact.Pair = undefined;
@@ -236,7 +243,7 @@ const hit_steps = 25;
 fn hitsOver(sims: []const ?*sim.Sim) !Hits {
     var hits: Hits = .{};
     for (&hits.each, &hits.counts) |*out, *count| {
-        for (sims) |car_sim| try expect(sim.sim_step(car_sim, &.{}, dt));
+        for (sims) |car_sim| try expect(stepAlone(car_sim.?, .{}, dt));
         try expect(fork.exports.sim_collide_cars(sims.ptr, @intCast(sims.len), dt));
         try expect(fork.exports.sim_hits(out, fork.exports.max_hits, count));
     }
@@ -279,7 +286,7 @@ test "a parked car touching another: a small impulse each step" {
 test "hits index the list given to sim_collide_cars" {
     var sim_a = try launch(0, 0, ahead, 0);
     var bare = try launch(-10, 0, ahead, 0);
-    bare.car.hull = null; // takes no part
+    bare.seats[0].?.car.hull = null; // takes no part
     var sim_b = try launch(1.4 + range - 0.02, 0, ahead, 0);
     const hits = try hitsOver(&.{ &sim_a, &bare, &sim_b });
     try expect(hits.counts[0] == 1 and hits.each[0][0].first == 0 and hits.each[0][0].second == 2);

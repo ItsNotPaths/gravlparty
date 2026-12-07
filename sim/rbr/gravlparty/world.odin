@@ -18,16 +18,6 @@ State :: struct {
 	angular_velocity: [3]f32, // world frame
 }
 
-// a car's controls; only the world's own D3 and DR1 cars read them
-Input :: struct {
-	steer:     f32,
-	throttle:  f32,
-	brake:     f32,
-	gear:      i32,
-	clutch:    f32,
-	handbrake: bool,
-}
-
 // a convex shape's corners in the body frame
 Piece :: struct {
 	corners:      [^][3]f32,
@@ -145,7 +135,7 @@ Kind :: enum u32 {
 	Prop  = 3,
 }
 
-#assert(size_of(State) == 72 && size_of(Input) == 24 && size_of(Piece) == 16 && size_of(Free_Body) == 48)
+#assert(size_of(State) == 72 && size_of(Piece) == 16 && size_of(Free_Body) == 48)
 #assert(size_of(Level_Triangle) == 40 && size_of(Prop_Model) == 72 && size_of(Prop_Placement) == 52)
 #assert(size_of(Cast) == 48 && size_of(Touch) == 48 && size_of(Hit) == 40 && size_of(Level_Hit) == 36)
 
@@ -167,7 +157,7 @@ foreign world_library {
 	world_add_hosted_car :: proc(world: ^World, slot: u32, body: ^Free_Body, pose: ^State) -> bool ---
 	world_set_hosted_state :: proc(world: ^World, slot: u32, state: ^State) -> bool ---
 	world_remove :: proc(world: ^World, slot: u32) -> bool ---
-	world_step :: proc(world: ^World, inputs: [^]Input, count: u32, step: f32) -> bool ---
+	world_step :: proc(world: ^World, step: f32) -> bool ---
 	world_step_loose :: proc(world: ^World, step: f32) -> bool ---
 	world_get_state :: proc(world: ^World, slot: u32, out: ^State) -> bool ---
 	world_get_prop_state :: proc(world: ^World, index: u32, out: ^State) -> bool ---

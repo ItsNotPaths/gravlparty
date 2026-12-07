@@ -1,4 +1,4 @@
-// What tests/world.zig and tests/games.zig share: the tarmac level, the poses, the restore check
+// What tests/world.zig and tests/seats.zig share: the tarmac level, the poses, the restore check
 const std = @import("std");
 const root = @import("world");
 const data = @import("data");

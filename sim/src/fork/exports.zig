@@ -10,8 +10,8 @@ pub const max_hits = max_cars * (max_cars - 1) / 2; // one per car pair
 var hits: [max_hits]solver.Hit = undefined; // of the last sim_collide_cars
 var hit_count: usize = 0;
 
-// one car per Sim; the world (world/exports.zig) holds a match's cars itself
-// after each car's sim_step: D3 cars with a hull push each other apart; other cars take no part. false: more cars
+// each Sim's seat 0; a Sim's own seats meet in its world
+// after each Sim's sim_step: D3 cars with a hull push each other apart; other cars take no part. false: more cars
 // than max_cars, a null or repeated car, or dt out of (0, sim max_dt]
 pub export fn sim_collide_cars(sims: ?[*]const ?*Sim, count: u32, dt: f32) bool {
     const given = (sims orelse return false)[0..count];
@@ -24,13 +24,13 @@ pub export fn sim_collide_cars(sims: ?[*]const ?*Sim, count: u32, dt: f32) bool 
     var index: [max_cars]u32 = undefined; // into sims
     var car_count: usize = 0;
     for (given, 0..) |maybe_sim, sim_index| {
-        const sim = maybe_sim.?; // checked above
-        const d3 = switch (sim.game) {
+        const seat = maybe_sim.?.taken(0) orelse continue; // the Sim checked above
+        const d3 = switch (seat.game) {
             .d3 => |*d3| d3,
             .dr1, .fh => continue,
         };
-        const hull = sim.car.hull orelse continue;
-        list[car_count] = .of(sim.car.rigid(), hull, &d3.body, .car);
+        const hull = seat.car.hull orelse continue;
+        list[car_count] = .of(seat.car.rigid(), hull, &d3.body, .car);
         index[car_count] = @intCast(sim_index);
         car_count += 1;
     }
@@ -43,6 +43,7 @@ pub export fn sim_collide_cars(sims: ?[*]const ?*Sim, count: u32, dt: f32) bool 
         hit.second = index[hit.second];
     }
     hit_count = out.len;
+    for (given) |sim| sim.?.toWorld(0);
     return true;
 }
 

@@ -1,16 +1,13 @@
 // The world in the C ABI (world.zig). Every export checks its pointers and slots; false: nothing changed
 const std = @import("std");
-// (hole world-own-root :tags (world) :sev missing-system :needs (world-game-slots world-jpk-level)) the world builds only inside sim.zig's library and takes its allocator, ABI state types and input checks from it; it needs a root of its own that rbr-native can fetch alone
+// (hole world-own-root :tags (world) :sev missing-system :needs (world-jpk-level)) the world builds only inside sim.zig's library and takes its allocator, ABI state types and input checks from it; it needs a root of its own that rbr-native can fetch alone
 const sim_model = @import("../sim.zig");
-const zon = @import("../zon.zig");
-const Car = @import("../car.zig").Car;
 const body_model = @import("../shared/body.zig");
 const chassis = @import("../shared/chassis.zig");
 const vec = @import("../shared/vec.zig");
 const V3 = vec.V3;
 const mesh_model = @import("../shared/mesh.zig");
 const contact = @import("contact.zig");
-const Material = @import("../material.zig").Material;
 const solver = @import("solver.zig");
 const world_model = @import("world.zig");
 
@@ -18,7 +15,7 @@ const World = world_model.World;
 const max_loose = world_model.max_loose;
 const allocator = sim_model.allocator;
 
-// a world of slot_count open slots, its own count: 16 for D3, 64 for RBR. null: 0 or past world max_slot_count, or no
+// a world of slot_count open slots, its own count: 8 for a Sim's seats, 64 for RBR. null: 0 or past world max_slot_count, or no
 // memory
 pub export fn world_create(slot_count: u32) ?*World {
     if (slot_count == 0 or slot_count > world_model.max_slot_count) return null;
@@ -160,13 +157,6 @@ pub export fn world_remove_loose_body(world: ?*World, index: u32) bool {
     return true;
 }
 
-// a D3 level: its track.jpk and its materials (import/d3.py: <out>/d3/materials.zon); the DR1 cars fit to it
-pub export fn world_load_track(world: ?*World, jpk_path: ?[*:0]const u8, materials_path: ?[*:0]const u8) bool {
-    const target = world orelse return false;
-    target.loadTrack(jpk_path orelse return false, materials_path orelse return false) catch return false;
-    return true;
-}
-
 pub const max_level_triangles = 1 << 22;
 pub const max_level_surfaces = 1 << 16; // a triangle's material is a u16
 pub const max_level_cells = 1 << 24; // the triangles' grid cells, summed: a level's memory
@@ -176,10 +166,9 @@ pub const LevelTriangle = extern struct { corners: [3][3]f32, surface: u32 }; //
 pub const LevelSurface = extern struct { friction: f32, softness: f32 }; // softness N s/m; infinite: rigid
 
 // a level handed over as triangles, each with the surface a hull meets on it, as rb-rowser's ground and fixed props.
-// Its game's wheels read their own surfaces: there are no materials for the D3 and DR1 wheels. false and nothing
-// changed: a null pointer; no triangles or surfaces, or too many; a corner not finite or past max_level_extent; a
-// triangle with no area; a surface past the surfaces; a friction not finite or negative; a softness not over 0;
-// more than max_level_cells grid cells; a D3 or DR1 car in a slot
+// Each game's wheels read their own surfaces. false and nothing changed: a null pointer; no triangles or surfaces, or
+// too many; a corner not finite or past max_level_extent; a triangle with no area; a surface past the surfaces; a
+// friction not finite or negative; a softness not over 0; more than max_level_cells grid cells
 pub export fn world_set_triangles(world: ?*World, triangles: ?[*]const LevelTriangle, count: u32, surfaces: ?[*]const LevelSurface, surface_count: u32) bool {
     const target = world orelse return false;
     const given = (triangles orelse return false)[0..count];
@@ -286,68 +275,23 @@ pub export fn world_touches(world: ?*World, slot: u32, body: ?*const FreeBody, p
     return true;
 }
 
-// a D3 car from its file, at rest at the pose, in an open slot; not on a level handed over as triangles
-pub export fn world_add_d3_car(world: ?*World, slot: u32, car_path: ?[*:0]const u8, pose: ?*const sim_model.State) bool {
-    const target = world orelse return false;
-    const path = car_path orelse return false;
-    const start = pose orelse return false;
-    if (slot >= target.slots.len or target.slots[slot] != .open or !sim_model.validState(start.*)) return false;
-    if (target.level.tyres == .own) return false;
-    var files: std.heap.ArenaAllocator = .init(allocator);
-    const car = zon.load(Car, allocator, files.allocator(), std.mem.span(path)) catch {
-        files.deinit();
-        return false;
-    };
-    target.addD3(slot, car, files, sim_model.fromAbi(start.*));
-    return true;
-}
-
-// a DR1 car from its files (spec.save) at rest at the pose, undamaged, in an open slot, at the level's sea level;
-// it borrows what the level's materials lack from its own. Not on a level handed over as triangles
-pub export fn world_add_dr1_car(world: ?*World, slot: u32, car_path: ?[*:0]const u8, materials_path: ?[*:0]const u8, pose: ?*const sim_model.State) bool {
-    const target = world orelse return false;
-    const car_file = car_path orelse return false;
-    const materials_file = materials_path orelse return false;
-    const start = pose orelse return false;
-    if (slot >= target.slots.len or target.slots[slot] != .open or !sim_model.validState(start.*)) return false;
-    if (target.level.tyres == .own) return false;
-    var files: std.heap.ArenaAllocator = .init(allocator);
-    addDr1(target, slot, &files, car_file, materials_file, start.*) catch {
-        files.deinit();
-        return false;
-    };
-    return true;
-}
-
-fn addDr1(world: *World, slot: u32, files: *std.heap.ArenaAllocator, car_path: [*:0]const u8, materials_path: [*:0]const u8, pose: sim_model.State) !void {
-    const car = try zon.load(Car, allocator, files.allocator(), std.mem.span(car_path));
-    const materials = try zon.load([]Material, allocator, files.allocator(), std.mem.span(materials_path));
-    try world.addDr1(slot, car, materials, files.*, sim_model.rowsOf(pose));
-}
-
 // false: an open slot
 pub export fn world_remove(world: ?*World, slot: u32) bool {
     const target = world orelse return false;
     if (slot >= target.slots.len) return false;
     switch (target.slots[slot]) {
         .open, .prop => return false, // a prop's slot is the world's: its sleep rule hands it back
-        .d3, .dr1, .free, .hosted => {},
+        .free, .hosted => {},
     }
     target.remove(slot);
     return true;
 }
 
-// inputs: one per slot, count world_slots(); only a car's is read. The loose bodies are not stepped: a rollback
-// steps again. false: dt out of (0, sim max_dt], or a car's input not finite
-pub export fn world_step(world: ?*World, inputs: ?[*]const sim_model.Input, count: u32, dt: f32) bool {
+// the loose bodies are not stepped: a rollback steps again. false: dt out of (0, sim max_dt]
+pub export fn world_step(world: ?*World, dt: f32) bool {
     const target = world orelse return false;
-    const list = inputs orelse return false;
-    if (count != target.slots.len or !sim_model.validDt(dt)) return false;
-    for (target.slots, list[0..count]) |slot, input| switch (slot) {
-        .open, .free, .prop, .hosted => {},
-        .d3, .dr1 => if (!sim_model.validInput(input)) return false,
-    };
-    target.step(list[0..count], dt);
+    if (!sim_model.validDt(dt)) return false;
+    target.step(dt);
     return true;
 }
 
@@ -365,8 +309,6 @@ pub export fn world_get_state(world: ?*const World, slot: u32, out: ?*sim_model.
     if (slot >= target.slots.len) return false;
     switch (target.slots[slot]) {
         .open => return false,
-        .d3 => |d3| result.* = sim_model.toAbi(d3.state.body),
-        .dr1 => |dr1| result.* = sim_model.toAbiDr1(dr1.game.state.body),
         .free, .hosted => |free| result.* = sim_model.toAbi(free.state),
         .prop => |prop| result.* = sim_model.toAbi(prop.state),
     }
@@ -503,7 +445,7 @@ pub export fn world_slot_prop(world: ?*const World, slot: u32, index: ?*u32) boo
     if (slot >= target.slots.len) return false;
     switch (target.slots[slot]) {
         .prop => |prop| result.* = prop.index,
-        .open, .d3, .dr1, .free, .hosted => return false,
+        .open, .free, .hosted => return false,
     }
     return true;
 }

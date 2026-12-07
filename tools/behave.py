@@ -58,26 +58,36 @@ def run_all(lib_path, data_dir, out_path, base_path):
 
     P = C.c_void_p
     lib.sim_create.restype = P
-    lib.sim_step.argtypes = [P, C.POINTER(Input), C.c_float]; lib.sim_step.restype = C.c_bool
-    lib.sim_dt.argtypes = [P, C.POINTER(C.c_float)]; lib.sim_dt.restype = C.c_bool
-    lib.sim_get_state.argtypes = [P, C.POINTER(State)]; lib.sim_get_state.restype = C.c_bool
-    lib.sim_set_state.argtypes = [P, C.POINTER(State)]; lib.sim_set_state.restype = C.c_bool
-    lib.view_car.argtypes = [P, C.POINTER(CarView)]; lib.view_car.restype = C.c_bool
-    lib.view_gear.argtypes = [P, C.POINTER(C.c_int32)]; lib.view_gear.restype = C.c_bool
-    lib.view_top_gear.argtypes = [P, C.POINTER(C.c_uint32)]; lib.view_top_gear.restype = C.c_bool
+    S = C.c_uint32  # a seat; every run's car is in seat 0
+    lib.sim_step.argtypes = [P, C.POINTER(Input), C.c_uint32, C.c_float]; lib.sim_step.restype = C.c_bool
+    lib.sim_dt.argtypes = [P, S, C.POINTER(C.c_float)]; lib.sim_dt.restype = C.c_bool
+    lib.sim_get_state.argtypes = [P, S, C.POINTER(State)]; lib.sim_get_state.restype = C.c_bool
+    lib.sim_set_state.argtypes = [P, S, C.POINTER(State)]; lib.sim_set_state.restype = C.c_bool
+    lib.view_car.argtypes = [P, S, C.POINTER(CarView)]; lib.view_car.restype = C.c_bool
+    lib.view_gear.argtypes = [P, S, C.POINTER(C.c_int32)]; lib.view_gear.restype = C.c_bool
+    lib.view_top_gear.argtypes = [P, S, C.POINTER(C.c_uint32)]; lib.view_top_gear.restype = C.c_bool
     lib.sim_hash.argtypes = [P, C.POINTER(C.c_uint64)]; lib.sim_hash.restype = C.c_bool
     lib.sim_load_mesh.argtypes = [P, P, P, C.c_uint32, C.c_char_p]; lib.sim_load_mesh.restype = C.c_bool
-    for name in ('sim_load_d3_car', 'sim_load_fh_car', 'sim_load_dr1_car_on_level'):
-        getattr(lib, name).argtypes = [P, C.c_char_p, C.c_char_p, C.POINTER(State)]; getattr(lib, name).restype = C.c_bool
-    lib.sim_load_dr1_car.argtypes = [P, C.c_char_p, C.c_char_p, C.POINTER(State), C.c_double]; lib.sim_load_dr1_car.restype = C.c_bool
+    for name in ('sim_load_d3_car', 'sim_load_dr1_car_on_level'):
+        getattr(lib, name).argtypes = [P, S, C.c_char_p, C.c_char_p, C.POINTER(State)]; getattr(lib, name).restype = C.c_bool
+    lib.sim_load_fh_car.argtypes = [P, C.c_char_p, C.c_char_p, C.POINTER(State)]; lib.sim_load_fh_car.restype = C.c_bool
+    lib.sim_load_dr1_car.argtypes = [P, S, C.c_char_p, C.c_char_p, C.POINTER(State), C.c_double]; lib.sim_load_dr1_car.restype = C.c_bool
     lib.sim_fh_gearbox.argtypes = [P, C.c_uint32]; lib.sim_fh_gearbox.restype = C.c_bool
     lib.sim_track_height.argtypes = [P, C.c_float, C.c_float, C.POINTER(C.c_float)]; lib.sim_track_height.restype = C.c_bool
     lib.sim_collide_cars.argtypes = [P, C.c_uint32, C.c_float]; lib.sim_collide_cars.restype = C.c_bool
 
     # an out value, or the record's marker when the call has none (-1 gear, 0 hash, as the ABI once returned)
-    def value_or(call, s, kind, marker):
+    def value_or(call, arguments, kind, marker):
         value = kind()
-        return value.value if call(s, C.byref(value)) else marker
+        return value.value if call(*arguments, C.byref(value)) else marker
+
+    MOST_SEATS = 8
+
+    # seat 0's input, the other seats empty
+    def alone(given):
+        seats = (Input * MOST_SEATS)()
+        seats[0] = given
+        return seats
     lib.sim_destroy.argtypes = [P]
 
     def height(x, z):
@@ -131,22 +141,22 @@ def run_all(lib_path, data_dir, out_path, base_path):
 
     def record(s, h, with_hash):
         st, cv = State(), CarView()
-        assert lib.sim_get_state(s, C.byref(st)) and lib.view_car(s, C.byref(cv))
+        assert lib.sim_get_state(s, 0, C.byref(st)) and lib.view_car(s, 0, C.byref(cv))
         h.update(struct.pack('<18f', *st.f))
         TRACK.append(list(st.f[0:3]) + list(st.f[12:15]) + [-value for value in st.f[6:9]])  # forward: -axes[1]
         h.update(struct.pack('<f', cv.engine_rpm))
         for w in cv.wheels:
             h.update(struct.pack('<10f', *w.centre, w.radius, w.steer, w.travel, w.spin, w.load, w.slip_angle, w.slip_ratio))
             h.update(bytes([w.grounded]) + w.surface)
-        h.update(struct.pack('<ii', value_or(lib.view_gear, s, C.c_int32, -1), value_or(lib.view_top_gear, s, C.c_uint32, -1)))
-        if with_hash: h.update(struct.pack('<Q', value_or(lib.sim_hash, s, C.c_uint64, 0)))
+        h.update(struct.pack('<ii', value_or(lib.view_gear, (s, 0), C.c_int32, -1), value_or(lib.view_top_gear, (s, 0), C.c_uint32, -1)))
+        if with_hash: h.update(struct.pack('<Q', value_or(lib.sim_hash, (s,), C.c_uint64, 0)))
 
     def run(make, steps, reverse_at=None, with_hash=True):
         s = make()
-        dt = C.c_float(); assert lib.sim_dt(s, C.byref(dt))
+        dt = C.c_float(); assert lib.sim_dt(s, 0, C.byref(dt))
         marks, h = [], hashlib.sha256()
         for i in range(steps):
-            assert lib.sim_step(s, C.byref(inputs(i, reverse_at)), dt)
+            assert lib.sim_step(s, alone(inputs(i, reverse_at)), MOST_SEATS, dt)
             record(s, h, with_hash)
             if i % 50 == 49: marks.append(h.hexdigest()[:16])
         lib.sim_destroy(s)
@@ -160,19 +170,19 @@ def run_all(lib_path, data_dir, out_path, base_path):
         return lib.sim_create()
 
     def d3_mesh():
-        s = with_mesh(lib.sim_create()); p = pose(0, 0); assert lib.sim_set_state(s, C.byref(p)); return s
+        s = with_mesh(lib.sim_create()); p = pose(0, 0); assert lib.sim_set_state(s, 0, C.byref(p)); return s
 
     def d3_file(name):
         def make():
             s = with_mesh(lib.sim_create()); p = pose(0, 0)
-            assert lib.sim_load_d3_car(s, (cars + name).encode(), mats, C.byref(p)); return s
+            assert lib.sim_load_d3_car(s, 0, (cars + name).encode(), mats, C.byref(p)); return s
         return make
 
     def dr1(name, on_level):
         def make():
             s = with_mesh(lib.sim_create()); p = pose(0, 0, 0.5)
-            if on_level: assert lib.sim_load_dr1_car_on_level(s, (cars + name).encode(), mats, C.byref(p))
-            else: assert lib.sim_load_dr1_car(s, (cars + name).encode(), mats, C.byref(p), C.c_double(120.0))
+            if on_level: assert lib.sim_load_dr1_car_on_level(s, 0, (cars + name).encode(), mats, C.byref(p))
+            else: assert lib.sim_load_dr1_car(s, 0, (cars + name).encode(), mats, C.byref(p), C.c_double(120.0))
             return s
         return make
 
@@ -185,11 +195,11 @@ def run_all(lib_path, data_dir, out_path, base_path):
     def pair():
         a, b = with_mesh(lib.sim_create()), with_mesh(lib.sim_create())
         pa, pb = pose(0, 0), pose(0.6, 25, turned=True)
-        assert lib.sim_set_state(a, C.byref(pa)) and lib.sim_set_state(b, C.byref(pb))
+        assert lib.sim_set_state(a, 0, C.byref(pa)) and lib.sim_set_state(b, 0, C.byref(pb))
         arr = (C.c_void_p * 2)(a, b)
         h, marks = hashlib.sha256(), []
         for i in range(400):
-            for s in (a, b): assert lib.sim_step(s, C.byref(inputs(i)), C.c_float(0.04))
+            for s in (a, b): assert lib.sim_step(s, alone(inputs(i)), MOST_SEATS, C.c_float(0.04))
             assert lib.sim_collide_cars(arr, 2, C.c_float(0.04))
             for s in (a, b): record(s, h, True)
             if i % 50 == 49: marks.append(h.hexdigest()[:16])

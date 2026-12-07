@@ -45,8 +45,8 @@ pub export fn sim_load_mesh(sim: ?*Sim, corners: ?[*]const [3][3]f32, codes: ?[*
     const triangle_codes = (codes orelse return false)[0..count];
     for (triangle_corners) |triangle| for (triangle) |corner| for (corner) |value| if (!std.math.isFinite(value)) return false;
     const track = loadMesh(triangle_corners, triangle_codes, materials_path orelse return false) catch return false;
-    target.level.setTrack(track) catch return false;
-    return target.fitLevel();
+    target.setTrack(track) catch return false;
+    return true;
 }
 
 fn loadMesh(corners: []const [3][3]f32, codes: []const [4]u8, materials_path: [*:0]const u8) !Mesh {
@@ -86,20 +86,22 @@ pub export fn view_track_triangles(sim: ?*const Sim, corners: ?[*][3][3]f32, cod
     return true;
 }
 
-pub export fn view_car(sim: ?*Sim, out: ?*CarView) bool {
-    const target = sim orelse return false;
+// the seat's car
+pub export fn view_car(sim: ?*const Sim, seat: u32, out: ?*CarView) bool {
+    const owner = sim orelse return false;
+    const target = owner.seen(seat) orelse return false;
     const result = out orelse return false;
     switch (target.game) {
-        .d3 => |*d3| viewD3(target, d3.*, result),
-        .dr1 => |*dr1| result.* = viewDr1(dr1.state, if (target.level.track) |*track| track else null),
+        .d3 => |*d3| viewD3(&owner.level, target.car, d3.*, result),
+        .dr1 => |*dr1| result.* = viewDr1(dr1.state, if (owner.level.track) |*track| track else null),
         .fh => |*fh| result.* = viewFh(fh.parameters, fh.state),
     }
     return true;
 }
 
 // an FH car's top gear; false for the others
-pub export fn view_top_gear(sim: ?*const Sim, out: ?*u32) bool {
-    const target = sim orelse return false;
+pub export fn view_top_gear(sim: ?*const Sim, seat: u32, out: ?*u32) bool {
+    const target = (sim orelse return false).seen(seat) orelse return false;
     const result = out orelse return false;
     switch (target.game) {
         .fh => |*fh| result.* = @intCast(fh.parameters.gearbox.top),
@@ -109,8 +111,8 @@ pub export fn view_top_gear(sim: ?*const Sim, out: ?*u32) bool {
 }
 
 // the DR1 or FH gearbox's gear: 1..top, 10 reverse, 0 neutral. false for D3: its gear is the input's
-pub export fn view_gear(sim: ?*const Sim, out: ?*i32) bool {
-    const target = sim orelse return false;
+pub export fn view_gear(sim: ?*const Sim, seat: u32, out: ?*i32) bool {
+    const target = (sim orelse return false).seen(seat) orelse return false;
     const result = out orelse return false;
     result.* = switch (target.game) {
         .dr1 => |*dr1| dr1.state.transmission.gear,
@@ -124,10 +126,10 @@ fn rpm(rate: f32) f32 {
     return rate * 60 / (2 * std.math.pi);
 }
 
-fn viewD3(sim: *Sim, state: force.State, out: *CarView) void {
+fn viewD3(level: *const sim_model.Level, car: sim_model.Car, state: force.State, out: *CarView) void {
     const body = state.body;
     out.engine_revolutions = rpm(state.engine.rate);
-    for (&out.wheels, state.wheels, sim.car.wheels) |*wheel_view, wheel, fitted| {
+    for (&out.wheels, state.wheels, car.wheels) |*wheel_view, wheel, fitted| {
         const geometry = suspension.geometry(body, fitted, wheel.steer);
         const contact = suspension.contactPoint(geometry, wheel.travel);
         const speed = body_model.pointVelocity(body, contact);
@@ -143,7 +145,7 @@ fn viewD3(sim: *Sim, state: force.State, out: *CarView) void {
             .slip_angle = if (rolling) std.math.atan2(lateral, @abs(longitudinal)) else 0,
             .slip_ratio = (wheel.spin * fitted.radius - longitudinal) / @max(@abs(longitudinal), 1),
             .grounded = wheel.contact,
-            .surface = surfaceUnder(sim, contact, body.axes[2]),
+            .surface = surfaceUnder(level, contact, body.axes[2]),
         };
     }
 }
@@ -190,8 +192,8 @@ fn viewFh(params: fh_car.Params, state: fh_car.State) CarView {
 }
 
 // a ray along body up through the contact
-fn surfaceUnder(sim: *Sim, point: V3, up: V3) [4]u8 {
-    const track = sim.level.track orelse return sim.level.plane_material.code();
+fn surfaceUnder(level: *const sim_model.Level, point: V3, up: V3) [4]u8 {
+    const track = level.track orelse return level.plane_material.code();
     const hit = track.raycast(point + up * splat(0.5), point - up * splat(0.5)) orelse return "----".*;
     return hit.material.code();
 }

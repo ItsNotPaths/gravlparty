@@ -126,8 +126,7 @@ solve_world :: proc(link: ^World_Link, seats: ^[MOST_CARS]Maybe(Car_Seat), step:
 		set := gravlparty.world_set_hosted_state(link.world, u32(seat), &given)
 		assert(set)
 	}
-	inputs: [WORLD_SLOTS]gravlparty.Input // the world's own cars read them; these cars are the sim's
-	stepped := gravlparty.world_step(link.world, &inputs[0], WORLD_SLOTS, step)
+	stepped := gravlparty.world_step(link.world, step)
 	stepped_loose := gravlparty.world_step_loose(link.world, step)
 	assert(stepped && stepped_loose)
 }

@@ -13,11 +13,18 @@ const allocator = std.testing.allocator;
 const hatch = sim.default_car;
 var files: std.heap.ArenaAllocator = .init(std.heap.page_allocator); // parsed test data, kept until exit
 
+// seat 0's input, the other seats empty
+fn stepAlone(state: *sim.Sim, seat_input: sim.Input, dt: f32) bool {
+    var inputs: [sim.most_seats]sim.Input = @splat(.{});
+    inputs[0] = seat_input;
+    return sim.sim_step(state, &inputs, inputs.len, dt);
+}
+
 // on flat made-up tarmac
 fn settled() !sim.Sim {
-    var state: sim.Sim = .{};
+    var state = try sim.Sim.withMadeUpCar();
     state.level.plane_material = tarmac();
-    for (0..100) |_| try expect(sim.sim_step(&state, &.{}, sim.d3_dt));
+    for (0..100) |_| try expect(stepAlone(&state, .{}, sim.d3_dt));
     return state;
 }
 
@@ -28,9 +35,9 @@ fn tarmac() d3.material.Material {
 
 test "the car settles on its springs" {
     var state = try settled();
-    const height = state.game.d3.body.position[2];
-    for (0..25) |_| try expect(sim.sim_step(&state, &.{}, sim.d3_dt));
-    const body = state.game.d3.body;
+    const height = state.seats[0].?.game.d3.body.position[2];
+    for (0..25) |_| try expect(stepAlone(&state, .{}, sim.d3_dt));
+    const body = state.seats[0].?.game.d3.body;
     try expectApproxEqAbs(height, body.position[2], 1e-3);
     try expectApproxEqAbs(0, body.velocity[2], 5e-3); // the tyre springs keep a small beat
     try expectApproxEqAbs(0, body.position[0], 1e-3);
@@ -38,28 +45,28 @@ test "the car settles on its springs" {
 }
 
 test "uneven substeps settle the car at the same height as even ones" {
-    var even: sim.Sim = .{};
+    var even = try sim.Sim.withMadeUpCar();
     even.level.plane_material = tarmac();
-    even.car.substep_jitter = null;
-    for (0..100) |_| try expect(sim.sim_step(&even, &.{}, sim.d3_dt));
-    try expectApproxEqAbs((try settled()).game.d3.body.position[2], even.game.d3.body.position[2], 1e-4);
+    even.seats[0].?.car.substep_jitter = null;
+    for (0..100) |_| try expect(stepAlone(&even, .{}, sim.d3_dt));
+    try expectApproxEqAbs((try settled()).seats[0].?.game.d3.body.position[2], even.seats[0].?.game.d3.body.position[2], 1e-4);
 }
 
 test "full throttle in 1st drives forward" {
     var state = try settled();
-    for (0..50) |_| try expect(sim.sim_step(&state, &.{ .throttle = 1, .gear = 1 }, sim.d3_dt));
-    const velocity = state.game.d3.body.velocity;
+    for (0..50) |_| try expect(stepAlone(&state, .{ .throttle = 1, .gear = 1 }, sim.d3_dt));
+    const velocity = state.seats[0].?.game.d3.body.velocity;
     const forward = -velocity[1];
     try expect(forward > 5 and @abs(velocity[0]) < 0.03 * forward);
 }
 
 test "the car rests on a mesh and reports its surface" {
-    var state: sim.Sim = .{};
-    try state.level.setTrack(try d3.mesh.Mesh.testQuad(allocator));
-    defer state.level.deinit();
-    const flat = (try settled()).game.d3.body.position[2];
-    for (0..100) |_| try expect(sim.sim_step(&state, &.{}, sim.d3_dt));
-    try expectApproxEqAbs(flat, state.game.d3.body.position[2], 5e-3);
+    var state = try sim.Sim.withMadeUpCar();
+    try state.setTrack(try d3.mesh.Mesh.testQuad(allocator));
+    defer state.deinit();
+    const flat = (try settled()).seats[0].?.game.d3.body.position[2];
+    for (0..100) |_| try expect(stepAlone(&state, .{}, sim.d3_dt));
+    try expectApproxEqAbs(flat, state.seats[0].?.game.d3.body.position[2], 5e-3);
 }
 
 test "the clutch drags the mean wheel spin toward the crank" {
@@ -138,12 +145,12 @@ test "the world pushes a car sunk in the track out and stops its fall" {
 
 test "a car that backs hard into a thin tall box keeps a finite state" {
     const materials = try d3.zon.parse([]d3.material.Material, allocator, files.allocator(), data.materials);
-    var state: sim.Sim = .{};
-    try state.level.setTrack(try groundAndPosts(materials, &.{.{ 0, -3 }}, 0.6));
-    defer state.level.deinit();
+    var state = try sim.Sim.withMadeUpCar();
+    try state.setTrack(try groundAndPosts(materials, &.{.{ 0, -3 }}, 0.6));
+    defer state.deinit();
     for (0..300) |_| {
-        try expect(sim.sim_step(&state, &.{ .throttle = 1, .steer = 0.3, .gear = 10 }, sim.d3_dt));
-        const body = state.game.d3.body;
+        try expect(stepAlone(&state, .{ .throttle = 1, .steer = 0.3, .gear = 10 }, sim.d3_dt));
+        const body = state.seats[0].?.game.d3.body;
         for ([_]V3{ body.position, body.velocity, body.angular_velocity }) |vector| try expect(std.math.isFinite(@reduce(.Add, vector)));
     }
 }
@@ -177,17 +184,17 @@ const Coast = struct { deepest: f32, passed: bool };
 // the hatch settled at x = offset, y = 8, sent forward (-y) at speed with no input: how deep any post's footprint went
 // into the hull's (x ±0.7, forward -1.85..1.95), m (< 0 apart), and whether the car's middle got past a post
 fn coastInto(materials: []const d3.material.Material, posts: []const [2]f32, width: f32, offset: f32, speed: f32) !Coast {
-    var state: sim.Sim = .{};
-    try state.level.setTrack(try groundAndPosts(materials, posts, width));
-    defer state.level.deinit();
-    state.game.d3.body.position = .{ offset, 8, 0.39 };
-    d3.force.rest(state.car, &state.game.d3);
-    for (0..25) |_| try expect(sim.sim_step(&state, &.{}, sim.d3_dt));
-    state.game.d3.body.velocity = -state.game.d3.body.axes[1] * @as(V3, @splat(speed));
+    var state = try sim.Sim.withMadeUpCar();
+    try state.setTrack(try groundAndPosts(materials, posts, width));
+    defer state.deinit();
+    state.seats[0].?.game.d3.body.position = .{ offset, 8, 0.39 };
+    d3.force.rest(state.seats[0].?.car, &state.seats[0].?.game.d3);
+    for (0..25) |_| try expect(stepAlone(&state, .{}, sim.d3_dt));
+    state.seats[0].?.game.d3.body.velocity = -state.seats[0].?.game.d3.body.axes[1] * @as(V3, @splat(speed));
     var result: Coast = .{ .deepest = -std.math.inf(f32), .passed = false };
     for (0..150) |_| {
-        try expect(sim.sim_step(&state, &.{}, sim.d3_dt));
-        const body = state.game.d3.body;
+        try expect(stepAlone(&state, .{}, sim.d3_dt));
+        const body = state.seats[0].?.game.d3.body;
         for ([_]V3{ body.position, body.velocity, body.angular_velocity }) |vector| try expect(std.math.isFinite(@reduce(.Add, vector)));
         for (posts) |post| {
             const local = d3.vec.toBody(body.axes, V3{ post[0], post[1], 0 } - body.position);

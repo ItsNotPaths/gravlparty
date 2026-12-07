@@ -10,6 +10,13 @@ const allocator = testing.allocator;
 const V3 = @Vector(3, f32);
 var files: std.heap.ArenaAllocator = .init(std.heap.page_allocator); // parsed test data, kept until exit
 
+// seat 0's input, the other seats empty
+fn stepAlone(state: *dr1.sim.Sim, seat_input: dr1.sim.Input, dt: f32) bool {
+    var inputs: [dr1.sim.most_seats]dr1.sim.Input = @splat(.{});
+    inputs[0] = seat_input;
+    return dr1.sim.sim_step(state, &inputs, inputs.len, dt);
+}
+
 test "a tyre curve peaks at its peak slip and falls toward the sliding level" {
     const graph: dr1.tyre.Graph = .{ .peak_x1 = 0.2, .peak_x4 = 0.25, .peak_y1 = 1, .peak_y4 = 0, .end_y1 = 0.8, .shape_1 = 2, .shape_4 = 2, .preshape_1 = 0.25, .preshape_4 = 0.25 };
     const load_graph = dr1.tyre.loadGraph(graph, 1, 1);
@@ -71,27 +78,25 @@ fn onTarmac(car: dr1.Car) !dr1.sim.Sim {
         .fromCorners(.{ .{ -50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, 50, 0 } }, 0),
         .fromCorners(.{ .{ 50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, -50, 0 } }, 0),
     };
-    var sim: dr1.sim.Sim = .{ .car = car };
-    try sim.level.setTrack(try dr1.mesh.Mesh.init(dr1.sim.allocator, &quad, all[dr1.material.find(all, "TSD*".*).?..][0..1]));
+    var sim: dr1.sim.Sim = try .init();
     const pose = [4][4]f32{ .{ 1, 0, 0, 0 }, .{ 0, 1, 0, 0 }, .{ 0, 0, 1, 0 }, .{ 0, 40, 0.45, 1 } };
-    sim.game = .{ .dr1 = .{ .state = dr1.spec.init(car, pose, dr1.spec.seaLevelRaw(0), dr1.spec.undamaged) } };
-    try expect(sim.fitLevel());
+    sim.sit(0, .{ .car = car, .game = .{ .dr1 = .{ .state = dr1.spec.init(car, pose, dr1.spec.seaLevelRaw(0), dr1.spec.undamaged) } } });
+    try sim.setTrack(try dr1.mesh.Mesh.init(dr1.sim.allocator, &quad, all[dr1.material.find(all, "TSD*".*).?..][0..1]));
     return sim;
 }
 
 fn run(sim: *dr1.sim.Sim, input: dr1.sim.Input, seconds: f32) !void {
-    for (0..@intFromFloat(seconds * 60)) |_| try expect(dr1.sim.sim_step(sim, &input, dr1.sim.dr1_dt));
+    for (0..@intFromFloat(seconds * 60)) |_| try expect(stepAlone(sim, input, dr1.sim.dr1_dt));
 }
 
 fn height(sim: *const dr1.sim.Sim) f32 {
-    return sim.game.dr1.state.body.rows[3][2];
+    return sim.seats[0].?.game.dr1.state.body.rows[3][2];
 }
 
 test "the coupe settles on its two-segment springs" {
     const car = try coupe();
     var sim = try onTarmac(car);
-    defer sim.level.deinit();
-    defer dr1.sim.allocator.free(sim.game.dr1.track_materials);
+    defer sim.deinit();
     try run(&sim, .{}, 3);
     const settled_height = height(&sim);
     try run(&sim, .{}, 1);
@@ -102,15 +107,14 @@ test "the coupe settles on its two-segment springs" {
 test "the coupe drives forward in first and stops on the brake" {
     const car = try coupe();
     var sim = try onTarmac(car);
-    defer sim.level.deinit();
-    defer dr1.sim.allocator.free(sim.game.dr1.track_materials);
+    defer sim.deinit();
     try run(&sim, .{}, 2);
     try run(&sim, .{ .throttle = 1, .gear = 1 }, 2);
-    const velocity = sim.game.dr1.state.body.velocity;
+    const velocity = sim.seats[0].?.game.dr1.state.body.velocity;
     const forward = -velocity[1];
     try expect(forward > 5 and @abs(velocity[0]) < 0.05 * forward);
     try run(&sim, .{ .brake = 1, .gear = 1 }, 4);
-    try expectApproxEqAbs(0, sim.game.dr1.state.body.velocity[1], 0.3);
+    try expectApproxEqAbs(0, sim.seats[0].?.game.dr1.state.body.velocity[1], 0.3);
 }
 
 test "a saved car file loads back the same, over an older and longer file" {

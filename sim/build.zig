@@ -25,7 +25,7 @@ pub fn build(b: *std.Build) void {
     const suites = [_]Suite{
         .{ .tests = "d3", .root = "d3" },             .{ .tests = "fh", .root = "fh" },       .{ .tests = "dr1", .root = "dr1" },
         .{ .tests = "material", .root = "material" }, .{ .tests = "fork", .root = "fork" },   .{ .tests = "rollback", .root = "rollback" },
-        .{ .tests = "world", .root = "world" },       .{ .tests = "games", .root = "world" }, .{ .tests = "abi", .root = "abi" },
+        .{ .tests = "world", .root = "world" },       .{ .tests = "seats", .root = "world" }, .{ .tests = "abi", .root = "abi" },
     };
     const data = b.createModule(.{ .root_source_file = b.path("data/data.zig") });
     for (suites) |suite| {

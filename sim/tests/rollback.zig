@@ -14,8 +14,13 @@ const wall_ahead = 30; // m ahead of the start, along -y
 const before = 50; // steps before the snapshot
 const steps = 100; // after it
 
-const Snap = [sim.d3_snapshot_size]u8;
+const Snap = struct { bytes: [1 << 14]u8 = @splat(0), size: u32 = 0 };
 const Trace = [steps][2]Snap; // each step, up to two cars
+
+fn snapshotOf(car: *const sim.Sim, out: *Snap) !void {
+    try expect(sim.sim_snapshot_size(car, &out.size) and out.size <= out.bytes.len);
+    try expect(sim.sim_snapshot(car, &out.bytes, out.size));
+}
 var files: std.heap.ArenaAllocator = .init(std.heap.page_allocator); // parsed test data, kept until exit
 
 // flat tarmac, a wall across the way ahead
@@ -27,8 +32,7 @@ fn onLevel(car: *sim.Sim) !void {
         .fromCorners(.{ .{ -50, -wall_ahead, 0 }, .{ -50, -wall_ahead, 5 }, .{ 50, -wall_ahead, 0 } }, 0),
         .fromCorners(.{ .{ 50, -wall_ahead, 0 }, .{ -50, -wall_ahead, 5 }, .{ 50, -wall_ahead, 5 } }, 0),
     };
-    try car.level.setTrack(try mesh.Mesh.init(sim.allocator, &triangles, &.{try tarmac()}));
-    try expect(car.fitLevel());
+    try car.setTrack(try mesh.Mesh.init(sim.allocator, &triangles, &.{try tarmac()}));
 }
 
 fn tarmac() !rollback.material.Material {
@@ -50,20 +54,27 @@ fn input(step: usize, car: usize) sim.Input {
 
 const Seen = struct { reach: f32 = -std.math.inf(f32), hits: usize = 0 }; // reach: car 0's farthest along -y
 
+// seat 0's input, the other seats empty
+fn stepAlone(state: *sim.Sim, seat_input: sim.Input, step_dt: f32) bool {
+    var inputs: [sim.most_seats]sim.Input = @splat(.{});
+    inputs[0] = seat_input;
+    return sim.sim_step(state, &inputs, inputs.len, step_dt);
+}
+
 // steps from..from+n: each car, then car against car
 fn drive(cars: []const *sim.Sim, from: usize, count: usize, trace: ?*Trace) !Seen {
     var list: [2]?*sim.Sim = undefined;
     for (cars, 0..) |car, car_index| list[car_index] = car;
     var seen: Seen = .{};
     for (from..from + count, 0..) |step, step_index| {
-        for (cars, 0..) |car, car_index| try expect(sim.sim_step(car, &input(step, car_index), dt));
+        for (cars, 0..) |car, car_index| try expect(stepAlone(car, input(step, car_index), dt));
         try expect(rollback.fork.sim_collide_cars(&list, @intCast(cars.len), dt));
         var hit: [1]rollback.Hit = undefined;
         var hit_count: u32 = undefined;
         try expect(rollback.fork.sim_hits(&hit, 1, &hit_count));
         seen.hits += hit_count;
-        seen.reach = @max(seen.reach, -cars[0].game.d3.body.position[1]);
-        if (trace) |recording| for (cars, 0..) |car, car_index| try expect(sim.sim_snapshot(car, &recording[step_index][car_index], (&recording[step_index][car_index]).len));
+        seen.reach = @max(seen.reach, -cars[0].seats[0].?.game.d3.body.position[1]);
+        if (trace) |recording| for (cars, 0..) |car, car_index| try snapshotOf(car, &recording[step_index][car_index]);
     }
     return seen;
 }
@@ -72,17 +83,17 @@ fn drive(cars: []const *sim.Sim, from: usize, count: usize, trace: ?*Trace) !See
 // on the cars and on fresh ones of the same car and level: the same bits every step
 fn replays(cars: []const *sim.Sim, fresh: []const *sim.Sim) !Seen {
     _ = try drive(cars, 0, before, null);
-    var snaps: [2]Snap = undefined;
-    for (cars, 0..) |car, car_index| try expect(sim.sim_snapshot(car, &snaps[car_index], (&snaps[car_index]).len));
+    var snaps: [2]Snap = .{ .{}, .{} };
+    for (cars, 0..) |car, car_index| try snapshotOf(car, &snaps[car_index]);
     const first = try allocator.create(Trace);
     defer allocator.destroy(first);
     const again = try allocator.create(Trace);
     defer allocator.destroy(again);
-    first.* = std.mem.zeroes(Trace);
+    first.* = @splat(@splat(.{}));
     const seen = try drive(cars, before, steps, first);
     for (&[_][]const *sim.Sim{ cars, fresh }) |run| {
-        again.* = std.mem.zeroes(Trace);
-        for (run, 0..) |car, car_index| try expect(sim.sim_restore(car, &snaps[car_index], (&snaps[car_index]).len));
+        again.* = @splat(@splat(.{}));
+        for (run, 0..) |car, car_index| try expect(sim.sim_restore(car, &snaps[car_index].bytes, snaps[car_index].size));
         _ = try drive(run, before, steps, again);
         for (first, again) |first_step, again_step| try std.testing.expectEqualSlices(u8, std.mem.asBytes(&first_step), std.mem.asBytes(&again_step));
     }
@@ -96,16 +107,16 @@ fn hashOf(car: *const sim.Sim) !u64 {
 }
 
 fn hatchOnLevel() !sim.Sim {
-    var car: sim.Sim = .{};
+    var car = try sim.Sim.withMadeUpCar();
     try onLevel(&car);
     return car;
 }
 
 test "a restored car runs the same bits, into a wall" {
     var car = try hatchOnLevel();
-    defer car.level.deinit();
+    defer car.deinit();
     var fresh = try hatchOnLevel();
-    defer fresh.level.deinit();
+    defer fresh.deinit();
     const seen = try replays(&.{&car}, &.{&fresh});
     const nose = wall_ahead - 1.95; // m, the hatch's centre with its nose at the wall
     try expect(seen.reach > nose - 0.3 and seen.reach < nose); // the hull met the wall and held
@@ -113,27 +124,27 @@ test "a restored car runs the same bits, into a wall" {
 
 test "two cars restored together run the same bits through a hit" {
     var first_car = try hatchOnLevel();
-    defer first_car.level.deinit();
+    defer first_car.deinit();
     var second_car = try hatchOnLevel();
-    defer second_car.level.deinit();
-    second_car.game.d3.body.position[1] = -22; // a runs into it after the snapshot and pushes it into the wall
+    defer second_car.deinit();
+    second_car.seats[0].?.game.d3.body.position[1] = -22; // a runs into it after the snapshot and pushes it into the wall
     var fresh: [2]sim.Sim = .{ try hatchOnLevel(), try hatchOnLevel() };
-    defer for (&fresh) |*fresh_car| fresh_car.level.deinit();
-    fresh[1].game.d3.body.position[1] = -22;
+    defer for (&fresh) |*fresh_car| fresh_car.deinit();
+    fresh[1].seats[0].?.game.d3.body.position[1] = -22;
     const seen = try replays(&.{ &first_car, &second_car }, &.{ &fresh[0], &fresh[1] });
     try expect(seen.hits > 0);
 }
 
 test "the same state by another route has the same hash" {
     var stepped = try hatchOnLevel();
-    defer stepped.level.deinit();
+    defer stepped.deinit();
     var restored = try hatchOnLevel();
-    defer restored.level.deinit();
+    defer restored.deinit();
     const start = try hashOf(&stepped);
     _ = try drive(&.{&stepped}, 0, before, null);
-    var snap: Snap = undefined;
-    try expect(sim.sim_snapshot(&stepped, &snap, (&snap).len));
-    try expect(sim.sim_restore(&restored, &snap, (&snap).len));
+    var snap: Snap = .{};
+    try snapshotOf(&stepped, &snap);
+    try expect(sim.sim_restore(&restored, &snap.bytes, snap.size));
     try expect(try hashOf(&stepped) != start);
     try std.testing.expectEqual(try hashOf(&stepped), try hashOf(&restored));
     _ = try drive(&.{&stepped}, before, 10, null);
@@ -143,10 +154,10 @@ test "the same state by another route has the same hash" {
 
 test "1 ulp in any position or velocity component changes the hash" {
     var car = try hatchOnLevel();
-    defer car.level.deinit();
+    defer car.deinit();
     _ = try drive(&.{&car}, 0, before, null);
     const base = try hashOf(&car);
-    const body = &car.game.d3.body;
+    const body = &car.seats[0].?.game.d3.body;
     for ([_]*rollback.vec.V3{ &body.position, &body.velocity, &body.angular_velocity }) |vector| inline for (0..3) |lane| {
         const was = vector[lane];
         vector[lane] = @bitCast(@as(u32, @bitCast(was)) + 1);
@@ -158,10 +169,10 @@ test "1 ulp in any position or velocity component changes the hash" {
 
 test "leftover memory in a vector's padding lane does not change the hash" {
     var car = try hatchOnLevel();
-    defer car.level.deinit();
+    defer car.deinit();
     _ = try drive(&.{&car}, 0, before, null);
     const base = try hashOf(&car);
-    for (&car.game.d3.body.axes) |*axis| @memset(std.mem.asBytes(axis)[12..], 0xab);
+    for (&car.seats[0].?.game.d3.body.axes) |*axis| @memset(std.mem.asBytes(axis)[12..], 0xab);
     try std.testing.expectEqual(base, try hashOf(&car));
 }
 

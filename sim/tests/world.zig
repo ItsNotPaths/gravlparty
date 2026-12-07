@@ -69,8 +69,7 @@ fn addHatch(world: *World, slot: usize, pose: sim.State, speed: f32) !void {
 
 // the tests as the hatches' host: the world's step, then each hatch moves, its wheels holding its height and level
 fn stepHatches(world: *World) void {
-    const none: [max_slots]sim.Input = @splat(.{});
-    world.step(none[0..world.slots.len], dt);
+    world.step(dt);
     for (world.slots) |*slot| switch (slot.*) {
         .hosted => |*car| {
             car.state.velocity[2] = 0;
@@ -128,17 +127,16 @@ test "a world of 64 slots, as RBR's: 64 bodies dropped in a row all rest on the 
     try expect(exports.world_slots(world, &count) and count == 64);
     try world.level.setTrack(try level());
     for (0..64) |slot| try expect(exports.world_add_body(world, @intCast(slot), &box, &boxAt(@as(f32, @floatFromInt(slot % 8)) * 2 - 7, @as(f32, @floatFromInt(slot / 8)) * 2 - 7, 1)));
-    const none: [64]sim.Input = @splat(.{});
-    for (0..60) |_| try expect(exports.world_step(world, &none, none.len, dt));
+    for (0..60) |_| try expect(exports.world_step(world, dt));
     var size: u32 = undefined;
     try expect(exports.world_snapshot_size(world, &size));
     var saved: [64 * root.world.max_slot_size]u8 = undefined;
     try expect(exports.world_snapshot(world, &saved, size));
     var first: u64 = undefined;
-    for (0..20) |_| try expect(exports.world_step(world, &none, none.len, dt));
+    for (0..20) |_| try expect(exports.world_step(world, dt));
     try expect(exports.world_hash(world, &first));
     try expect(exports.world_restore(world, &saved, size));
-    for (0..20) |_| try expect(exports.world_step(world, &none, none.len, dt));
+    for (0..20) |_| try expect(exports.world_step(world, dt));
     var again: u64 = undefined;
     try expect(exports.world_hash(world, &again) and again == first);
     for (0..64) |slot| {
@@ -194,9 +192,8 @@ test "the C ABI refuses null pointers, slots out of range, taken or open slots a
     var hash: u64 = undefined;
     var bytes: [4]u8 = undefined;
     var hits: [4]root.Hit = undefined;
-    const all: [max_slots]sim.Input = @splat(.{});
     try expect(!exports.world_remove(null, 0));
-    try expect(!exports.world_step(null, &all, max_slots, dt));
+    try expect(!exports.world_step(null, dt));
     try expect(!exports.world_get_state(null, 0, &state));
     try expect(!exports.world_hits(null, &hits, hits.len, &number));
     try expect(!exports.world_snapshot_size(null, &number));
@@ -215,11 +212,9 @@ test "the C ABI refuses null pointers, slots out of range, taken or open slots a
     try expect(!exports.world_get_state(world, max_slots, &state));
     try expect(!exports.world_get_state(world, 0, null));
     try expect(exports.world_get_state(world, 0, &state));
-    try expect(!exports.world_step(world, &all, max_slots - 1, dt));
-    try expect(!exports.world_step(world, null, max_slots, dt));
-    try expect(!exports.world_step(world, &all, max_slots, 0));
-    try expect(!exports.world_step(world, &all, max_slots, std.math.nan(f32)));
-    try expect(exports.world_step(world, &all, max_slots, dt));
+    try expect(!exports.world_step(world, 0));
+    try expect(!exports.world_step(world, std.math.nan(f32)));
+    try expect(exports.world_step(world, dt));
     try expect(!exports.world_snapshot(world, &bytes, bytes.len)); // too small for one car
     try expect(!exports.world_hits(world, null, 4, &number));
     try expect(!exports.world_hits(world, &hits, 4, null));
@@ -261,9 +256,8 @@ test "a free body dropped on the track comes to rest on it, and a loose one slid
     var sliding = boxAt(-7.5, 0, box_rest);
     sliding.velocity[0] = 6;
     try expect(exports.world_add_loose_body(&world, 2, &box, &sliding));
-    const none: [max_slots]sim.Input = @splat(.{});
     for (0..100) |_| {
-        try expect(exports.world_step(&world, &none, max_slots, dt));
+        try expect(exports.world_step(&world, dt));
         try expect(exports.world_step_loose(&world, dt));
     }
     var state: sim.State = undefined;
@@ -283,10 +277,9 @@ test "a body dropped on the track: a level hit names its slot, under it, pushing
     defer world.deinit();
     try world.level.setTrack(try level());
     try expect(exports.world_add_body(&world, 2, &box, &boxAt(1, -3, 1)));
-    const none: [max_slots]sim.Input = @splat(.{});
     var landed = false;
     for (0..40) |_| {
-        try expect(exports.world_step(&world, &none, max_slots, dt));
+        try expect(exports.world_step(&world, dt));
         var hits: [max_slots]root.world.LevelHit = undefined;
         var count: u32 = undefined;
         try expect(exports.world_level_hits(&world, &hits, hits.len, &count));
@@ -311,9 +304,8 @@ test "a free body dropped on another rests on it: solid on solid, loose on solid
     try expect(exports.world_add_loose_body(&world, 0, &box, &boxAt(3, 0, stacked + 0.3)));
     try expect(exports.world_add_loose_body(&world, 1, &box, &boxAt(-3, 0, box_rest)));
     try expect(exports.world_add_loose_body(&world, 2, &box, &boxAt(-3, 0, stacked + 0.3)));
-    const none: [max_slots]sim.Input = @splat(.{});
     for (0..150) |_| {
-        try expect(exports.world_step(&world, &none, max_slots, dt));
+        try expect(exports.world_step(&world, dt));
         try expect(exports.world_step_loose(&world, dt));
     }
     var state: sim.State = undefined;
@@ -465,9 +457,7 @@ test "the C ABI refuses a free body it cannot step, and places it can't take" {
     try expect(!exports.world_add_hosted_car(world, 0, &hatch, &poses[0])); // taken
     try expect(exports.world_add_loose_body(world, 0, &box, &pose));
     try expect(!exports.world_add_loose_body(world, 0, &box, &pose)); // taken
-    var all: [max_slots]sim.Input = @splat(.{});
-    all[0].throttle = nan; // a body's input is not read
-    try expect(exports.world_step(world, &all, max_slots, dt));
+    try expect(exports.world_step(world, dt));
     try expect(exports.world_get_state(world, 0, &state));
     try expect(exports.world_remove(world, 0));
     try expect(exports.world_remove_loose_body(world, 0));
@@ -669,10 +659,9 @@ test "a woken prop settles and sleeps again where it lies, handing its slot back
     var sliding = boxAt(0, 0, box_rest);
     sliding.velocity[1] = -6;
     try expect(exports.world_add_body(&world, 0, &box, &sliding)); // knocks it, both slide on and stop apart
-    const none: [max_slots]sim.Input = @splat(.{});
     var woke = false;
     for (0..150) |_| {
-        world.step(&none, dt);
+        world.step(dt);
         woke = woke or propSlot(&world, 0) != null;
     }
     try expect(woke);
@@ -690,13 +679,12 @@ test "a settling body comes to rest and sleeps in its slot; one knocked into it 
     defer world.deinit();
     try world.level.setTrack(try level());
     try expect(exports.world_add_settling_body(&world, 2, &box, &boxAt(0, 0, 1), &part_rule));
-    const none: [max_slots]sim.Input = @splat(.{});
-    for (0..300) |_| world.step(&none, dt);
+    for (0..300) |_| world.step(dt);
     try expect(world.slots[2].free.rest.asleep);
     var lying: sim.State = undefined;
     try expect(exports.world_get_state(&world, 2, &lying));
     try expectRestsAt(lying, box_rest);
-    for (0..50) |_| world.step(&none, dt);
+    for (0..50) |_| world.step(dt);
     var still: sim.State = undefined;
     try expect(exports.world_get_state(&world, 2, &still));
     try expect(std.meta.eql(still, lying)); // asleep, it does not move at all
@@ -706,7 +694,7 @@ test "a settling body comes to rest and sleeps in its slot; one knocked into it 
     try expect(exports.world_add_body(&world, 0, &box, &sliding));
     var woke = false;
     for (0..120) |_| {
-        world.step(&none, dt);
+        world.step(dt);
         woke = woke or !world.slots[2].free.rest.asleep;
     }
     try expect(woke);
@@ -720,19 +708,18 @@ test "a rollback crosses a solid body's sleep, the same bits" {
     defer world.deinit();
     try world.level.setTrack(try level());
     try expect(exports.world_add_settling_body(&world, 2, &box, &boxAt(0, 0, 1), &part_rule));
-    const none: [max_slots]sim.Input = @splat(.{});
     var before_buffer: [max_snapshot_size]u8 = undefined;
     const before = saveWorld(&world, &before_buffer);
     var hashes: [300]u64 = undefined;
     for (&hashes) |*hash| {
-        world.step(&none, dt);
+        world.step(dt);
         hash.* = world.hash();
     }
     try expect(world.slots[2].free.rest.asleep);
     try expect(world.restore(before));
     try expect(!world.slots[2].free.rest.asleep);
     for (hashes) |hash| {
-        world.step(&none, dt);
+        world.step(dt);
         try expect(world.hash() == hash);
     }
     try expect(world.slots[2].free.rest.asleep);
@@ -745,14 +732,13 @@ test "a rollback crosses a held prop's release both ways, the same bits" {
     const held = [1]exports.PropModel{propModel(25)};
     var first: u32 = undefined;
     try expect(exports.world_add_held_props(&world, &held, 1, &first));
-    const none: [max_slots]sim.Input = @splat(.{});
     var before_buffer: [max_snapshot_size]u8 = undefined;
     const before = saveWorld(&world, &before_buffer);
-    for (0..5) |_| world.step(&none, dt);
+    for (0..5) |_| world.step(dt);
     try expect(exports.world_release_prop(&world, first, &boxAt(0, 0, 2)));
     var hashes: [400]u64 = undefined;
     for (&hashes) |*hash| {
-        world.step(&none, dt);
+        world.step(dt);
         hash.* = world.hash();
     }
     try expect(world.props.places[first] == .asleep); // it slept again and handed its slot back
@@ -764,10 +750,10 @@ test "a rollback crosses a held prop's release both ways, the same bits" {
     try expect(world.restore(after));
     try expect(world.hash() == hashes[hashes.len - 1]);
     try expect(world.restore(before));
-    for (0..5) |_| world.step(&none, dt);
+    for (0..5) |_| world.step(dt);
     try expect(exports.world_release_prop(&world, first, &boxAt(0, 0, 2)));
     for (hashes) |hash| {
-        world.step(&none, dt);
+        world.step(dt);
         try expect(world.hash() == hash);
     }
 }
@@ -854,9 +840,8 @@ test "a loose body rests on a sleeping prop and never wakes it" {
     try world.level.setTrack(try level());
     try expect(exports.world_set_props(&world, &[_]exports.PropModel{propModel(25)}, 1, &[_]exports.PropPlacement{placeAt(0, 0, 0, post_rest)}, 1));
     try expect(exports.world_add_loose_body(&world, 0, &box, &boxAt(0, 0, 1.6)));
-    const none: [max_slots]sim.Input = @splat(.{});
     for (0..100) |_| {
-        world.step(&none, dt);
+        world.step(dt);
         world.stepLoose(dt);
         try expect(propSlot(&world, 0) == null);
     }
@@ -884,14 +869,13 @@ test "a rollback crosses a wake and a sleep: from before the prop woke and from 
     var world = try World.init(max_slots);
     defer world.deinit();
     try knockedPost(&world);
-    const none: [max_slots]sim.Input = @splat(.{});
     var before_buffer: [max_snapshot_size]u8 = undefined;
     const before = saveWorld(&world, &before_buffer);
     var awake_buffer: [max_snapshot_size]u8 = undefined;
     var awake: []u8 = &.{};
     var hashes: [150]u64 = undefined;
     for (&hashes, 0..) |*hash, step| {
-        world.step(&none, dt);
+        world.step(dt);
         hash.* = world.hash();
         if (step == 20) {
             try expect(propSlot(&world, 0) != null);
@@ -905,13 +889,13 @@ test "a rollback crosses a wake and a sleep: from before the prop woke and from 
     try expect(world.restore(before));
     try expect(world.props.places[0] == .placed);
     for (hashes) |hash| {
-        world.step(&none, dt);
+        world.step(dt);
         try expect(world.hash() == hash);
     }
     try expect(world.restore(awake));
     try expect(propSlot(&world, 0) != null);
     for (hashes[21..]) |hash| {
-        world.step(&none, dt);
+        world.step(dt);
         try expect(world.hash() == hash);
     }
     try expect(world.restore(before));
@@ -929,13 +913,12 @@ test "a prop knocked off the level falls, is lost and hands its slot back; a rol
     var sliding = boxAt(0, -46, box_rest);
     sliding.velocity[1] = -10;
     try expect(exports.world_add_body(&world, 0, &box, &sliding));
-    const none: [max_slots]sim.Input = @splat(.{});
     var before_buffer: [max_snapshot_size]u8 = undefined;
     const before = saveWorld(&world, &before_buffer);
     var hashes: [600]u64 = undefined;
     var lost_at: ?usize = null;
     for (&hashes, 0..) |*hash, step| {
-        world.step(&none, dt);
+        world.step(dt);
         hash.* = world.hash();
         if (lost_at == null and world.props.places[0] == .lost) lost_at = step;
     }
@@ -953,7 +936,7 @@ test "a prop knocked off the level falls, is lost and hands its slot back; a rol
     try expect(world.restore(before));
     try expect(exports.world_prop_lost(&world, 0, &lost) and !lost);
     for (hashes) |hash| {
-        world.step(&none, dt);
+        world.step(dt);
         try expect(world.hash() == hash);
     }
     try expect(world.restore(before));
@@ -1007,10 +990,9 @@ test "a woken loose prop sleeps again where it stopped, handing its place back" 
     var sliding = boxAt(0, 0, box_rest);
     sliding.velocity[1] = -6;
     try expect(exports.world_add_body(&world, 0, &box, &sliding)); // knocks it on, and slides on itself
-    const none: [max_slots]sim.Input = @splat(.{});
     var woke = false;
     for (0..150) |_| {
-        world.step(&none, dt);
+        world.step(dt);
         world.stepLoose(dt);
         woke = woke or world.props.places[0] == .loose;
     }
@@ -1112,8 +1094,7 @@ test "the C ABI refuses props it cannot step and a prop's slot to remove" {
     try expect(!exports.world_slot_prop(&world, 0, &index)); // open
     try world.level.setTrack(try level());
     try expect(exports.world_add_body(&world, 0, &box, &boxAt(0, 0, 1.6))); // dropped on it: its weight keeps it awake
-    const none: [max_slots]sim.Input = @splat(.{});
-    for (0..30) |_| world.step(&none, dt);
+    for (0..30) |_| world.step(dt);
     const slot = propSlot(&world, 0) orelse return error.TestUnexpectedResult;
     try expect(exports.world_slot_prop(&world, slot, &index) and index == 0);
     try expect(!exports.world_remove(&world, slot));
@@ -1138,8 +1119,7 @@ test "a level handed over as triangles holds bodies up, each surface with its ow
         sliding.velocity[1] = -5;
         try expect(exports.world_add_body(&world, @intCast(slot), &box, &sliding));
     }
-    const none: [max_slots]sim.Input = @splat(.{});
-    for (0..60) |_| world.step(&none, dt);
+    for (0..60) |_| world.step(dt);
     var slick: sim.State = undefined;
     var rough: sim.State = undefined;
     try expect(exports.world_get_state(&world, 0, &slick));
@@ -1242,8 +1222,7 @@ test "casts go through a prop that is no ground, asleep and awake, and find one 
         var sliding = boxAt(0, 0, box_rest);
         sliding.velocity[1] = -6;
         try expect(exports.world_add_body(&world, 0, &box, &sliding));
-        const none: [max_slots]sim.Input = @splat(.{});
-        for (0..15) |_| world.step(&none, dt);
+        for (0..15) |_| world.step(dt);
         try expect(propSlot(&world, 0) != null);
         var state: sim.State = undefined;
         try expect(exports.world_get_prop_state(&world, 0, &state));
@@ -1364,8 +1343,7 @@ fn stepHosted(world: *World, slots: []const u32, along: []const ?f32) !void {
         if (speed) |held| body.velocity[1] = held;
         try setHosted(world, slot, body);
     }
-    const none: [max_slots]sim.Input = @splat(.{});
-    world.step(&none, dt);
+    world.step(dt);
     for (slots) |slot| try setHosted(world, slot, root.body.advance(try hostedBody(world, slot), dt));
 }
 
@@ -1385,9 +1363,8 @@ test "a hosted car moves only as its host moves it, and the world holds it on th
     defer world.deinit();
     try world.level.setTrack(try level());
     try expect(exports.world_add_hosted_car(&world, 0, &box, &boxAt(0, 0, 1)));
-    const none: [max_slots]sim.Input = @splat(.{});
     const before = sim.toAbi(try hostedBody(&world, 0)); // the C form: the vectors' padding is no state
-    world.step(&none, dt); // in the air: nothing to solve, nothing moves it
+    world.step(dt); // in the air: nothing to solve, nothing moves it
     const after = sim.toAbi(try hostedBody(&world, 0));
     try expect(std.mem.eql(u8, std.mem.asBytes(&before), std.mem.asBytes(&after)));
     for (0..100) |_| try stepHosted(&world, &.{0}, &.{null});
