@@ -1,11 +1,12 @@
 const std = @import("std");
-const vec = @import("vec.zig");
-const body_model = @import("body.zig");
-const mesh = @import("mesh.zig");
-const gjk = @import("gjk.zig");
+const vec = @import("world").vec;
+const body_model = @import("world").body;
+const track_model = @import("track.zig");
+const gjk = @import("world").gjk;
 
-const Mesh = mesh.Mesh;
-const Triangle = mesh.Triangle;
+const hull_model = @import("world").hull;
+const Track = track_model.Track;
+const Triangle = track_model.Triangle;
 const V3 = vec.V3;
 const splat = vec.splat;
 const dot = vec.dot;
@@ -13,24 +14,12 @@ const cross = vec.cross;
 const toBody = vec.toBody;
 const toWorld = vec.toWorld;
 
-pub const Piece = []const V3; // the corners of a convex shape, body frame
-
-// (hole crush-speed :tags world :sev tune) one value for every game's hulls, tuned on RBR's Xsara at 50 mph and 45 degrees
-pub const default_crush_speed = 5.0; // m/s
-
-pub const Hull = struct {
-    pieces: []const Piece,
-    margin: f32, // m the shapes reach past their corners
-    friction: f32, // the body material; the track's joins it in a geometric mean
-    softness: f32, // N s/m: the normal impulse per m of depth that a contact may give [stub]
-    impact_softness: ?[]const f32 = null, // the softness divides by this, by impact speed in steps of 10 mph; null: 1
-    crush_speed: f32 = default_crush_speed, // m/s closing past which the body gives way and slides; infinite: rigid
-};
-
-pub const Contact = struct { point: V3, normal: V3, depth: f32, piece: u16 = 0 }; // normal: the way out for the car
+pub const Piece = hull_model.Piece;
+pub const Hull = hull_model.Hull;
+pub const Contact = hull_model.Contact;
 
 // the rigid-body world around the car (island +0xd0..+0xf4, the material pair of 0x80c2f0)
-pub const track_margin = 0.02; // shape+0xd8 of a track triangle, 0xfb49e8
+pub const track_margin = hull_model.track_margin;
 const track_friction = 0.55; // the track material [measured]
 const constraint_mixing = 0.01;
 const error_reduction = 0.2;
@@ -47,7 +36,7 @@ const max_faces = 4096;
 const max_corners = 1024; // all pieces of a hull
 
 // D3's world stages 2-5 after the vehicle step (ghidra-physics.md §16): contacts, the velocity solve, the position pass
-pub fn step(body: body_model.Body, hull: Hull, state: *body_model.State, track: *const Mesh, dt: f32) void {
+pub fn step(body: body_model.Body, hull: Hull, state: *body_model.State, track: *const Track, dt: f32) void {
     var found: [max_contacts]Contact = undefined;
     const contacts = collide(hull, state.*, track, &found);
     if (contacts.len == 0) return;
@@ -58,7 +47,7 @@ pub fn step(body: body_model.Body, hull: Hull, state: *body_model.State, track: 
 }
 
 // 0x86a0f0 / 0x852380: where the cores come closer than both margins; the deepest per piece and track chunk
-pub fn collide(hull: Hull, state: body_model.State, track: *const Mesh, out: []Contact) []Contact {
+pub fn collide(hull: Hull, state: body_model.State, track: *const Track, out: []Contact) []Contact {
     var chunks: [max_contacts]u16 = undefined;
     const range = hull.margin + track_margin;
     var world: [max_corners]V3 = undefined;
@@ -69,7 +58,7 @@ pub fn collide(hull: Hull, state: body_model.State, track: *const Mesh, out: []C
     };
     const low, const high = bounds(world[0..corner_count], range);
     var buffer: [max_faces]u32 = undefined;
-    const faces = track.faces(low, high, &buffer);
+    const faces = track.mesh.faces(low, high, &buffer);
     var count: usize = 0;
     var corner_offset: usize = 0;
     for (hull.pieces, 0..) |piece, index| {
@@ -78,7 +67,7 @@ pub fn collide(hull: Hull, state: body_model.State, track: *const Mesh, out: []C
         const piece_low, const piece_high = bounds(corners, range);
         const first = count;
         for (faces) |face_index| {
-            const face = track.triangles[face_index];
+            const face = track.mesh.triangles[face_index];
             if (!face.overlaps(piece_low, piece_high)) continue;
             var candidate = contact(corners, face, range) orelse continue;
             candidate.piece = @intCast(index);

@@ -1,13 +1,13 @@
 const std = @import("std");
-const body_model = @import("shared/body.zig");
+const body_model = @import("world").body;
 const ground = @import("shared/ground.zig");
-const vec = @import("shared/vec.zig");
-const Mesh = @import("shared/mesh.zig").Mesh;
+const vec = @import("world").vec;
+const Track = @import("shared/track.zig").Track;
 const zon = @import("zon.zig");
 const material_model = @import("material.zig");
 pub const Level = @import("level.zig").Level;
-const World = @import("world/world.zig").World;
-const pack = @import("shared/pack.zig");
+const World = @import("world").world.World;
+const pack = @import("world").pack;
 const Material = material_model.Material;
 const force = @import("d3/force.zig");
 pub const Car = @import("car.zig").Car;
@@ -27,7 +27,7 @@ comptime {
     _ = @import("dr1/exports.zig"); // the same for DR1
     _ = @import("fh/exports.zig"); // single FH functions, for the recompiled-game checks
     _ = @import("fork/exports.zig"); // parts with no game behind them (car against car)
-    _ = @import("world/exports.zig"); // the world of a match: a level and its bodies in slots
+    _ = @import("world").exports; // the world of a match: a level and its bodies in slots
 }
 
 // sim_create's car: made up, no game's data (sim/data/cars/hatch.zon)
@@ -36,12 +36,15 @@ const splat = vec.splat;
 
 pub const Input = extern struct { steer: f32 = 0, throttle: f32 = 0, brake: f32 = 0, gear: i32 = 0, clutch: f32 = 0, handbrake: bool = false }; // gear 1..5, 10 reverse, else neutral
 
-pub const State = extern struct {
-    position: [3]f32,
-    axes: [3][3]f32, // body axes in world: left, back, up (z up, right handed)
-    velocity: [3]f32,
-    angular_velocity: [3]f32, // world frame
-};
+// the world's: a body's pose and motion across the C ABI
+const world_abi = @import("world").abi;
+pub const State = world_abi.State;
+pub const allocator = world_abi.allocator;
+pub const fromAbi = world_abi.fromAbi;
+pub const toAbi = world_abi.toAbi;
+pub const max_dt = world_abi.max_dt;
+pub const validDt = world_abi.validDt;
+pub const validState = world_abi.validState;
 
 const start: body_model.State = .{ // wheels just touching flat ground
     .position = .{ 0, 0, 0.39 },
@@ -141,14 +144,14 @@ pub const Sim = struct {
     }
 
     // the level's track; the world takes its triangles, each material meeting a hull as the D3 track does; the cars fit
-    pub fn setTrack(sim: *Sim, mesh: Mesh) !void {
-        try sim.level.setTrack(mesh);
+    pub fn setTrack(sim: *Sim, track: Track) !void {
+        try sim.level.setTrack(track);
         try sim.fitNewLevel();
     }
 
     // after the level changed: the world takes the track's triangles, then the cars fit
     pub fn fitNewLevel(sim: *Sim) !void {
-        if (sim.level.track) |track| try sim.world.setTriangles(track.triangles, sim.level.surfaces);
+        if (sim.level.track) |track| try sim.world.setTriangles(track.mesh.triangles, sim.level.surfaces);
         try sim.fitLevel();
     }
 
@@ -250,12 +253,12 @@ pub const Dr1 = struct {
     state: dr1_car.State,
     track_materials: []dr1_ground.Material = &.{}, // by the track's material index
 
-    pub fn ground(dr1: *const Dr1, car: Car, track: *const Mesh) dr1_ground.Ground {
+    pub fn ground(dr1: *const Dr1, car: Car, track: *const Track) dr1_ground.Ground {
         return spec.groundOf(car, dr1.state, track, dr1.track_materials.ptr);
     }
 
     // the car, then the physics world (its integration, the hull if the car has one)
-    pub fn step(dr1: *Dr1, car: Car, track: *const Mesh, input: Input, dt: f32) void {
+    pub fn step(dr1: *Dr1, car: Car, track: *const Track, input: Input, dt: f32) void {
         dr1_input.apply(&dr1.state, input);
         const pose = dr1.state.body.rows;
         dr1_car.frame(&dr1.state, dt, dr1.ground(car, track));
@@ -269,32 +272,10 @@ pub fn stepD3Vehicle(car: Car, state: *force.State, level: *Level, input: Input,
     force.drawWheels(car, state);
 }
 
-pub const allocator = std.heap.page_allocator;
-
-pub fn fromAbi(abi_state: State) body_model.State {
-    return .{ .position = abi_state.position, .axes = .{ abi_state.axes[0], abi_state.axes[1], abi_state.axes[2] }, .velocity = abi_state.velocity, .angular_velocity = abi_state.angular_velocity };
-}
-
-pub fn toAbi(state: body_model.State) State {
-    return .{ .position = state.position, .axes = .{ state.axes[0], state.axes[1], state.axes[2] }, .velocity = state.velocity, .angular_velocity = state.angular_velocity };
-}
-
 // The C ABI. Every export checks its pointers and values; false: nothing written or changed
-
-pub const max_dt: f32 = 1; // s
-
-// past it the steps' integer counts overflow
-pub fn validDt(dt: f32) bool {
-    return dt > 0 and dt <= max_dt;
-}
 
 pub fn validInput(input: Input) bool {
     for ([_]f32{ input.steer, input.throttle, input.brake, input.clutch }) |value| if (!std.math.isFinite(value)) return false;
-    return true;
-}
-
-pub fn validState(state: State) bool {
-    for (state.position ++ state.axes[0] ++ state.axes[1] ++ state.axes[2] ++ state.velocity ++ state.angular_velocity) |value| if (!std.math.isFinite(value)) return false;
     return true;
 }
 

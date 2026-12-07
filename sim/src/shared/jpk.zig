@@ -1,12 +1,12 @@
 // track.jpk of D3 and DR1: the .vcqtc chunks to one triangle list; the quadtree nodes and leaf lists are not read
 const std = @import("std");
-const vec = @import("vec.zig");
+const vec = @import("world").vec;
 const material_model = @import("../material.zig");
 const Material = material_model.Material;
-const mesh = @import("mesh.zig");
+const track_model = @import("track.zig");
 
 const V3 = vec.V3;
-const Triangle = mesh.Triangle;
+const Triangle = track_model.Triangle;
 const cross = vec.cross;
 
 // the 4-byte triangle record: first vertex, flags, material slot, then two vertex steps
@@ -23,7 +23,7 @@ pub const Packing = enum {
 };
 
 // materials: the track's codes index them
-pub fn load(allocator: std.mem.Allocator, jpk: []const u8, materials: []const Material, packing: Packing) !mesh.Mesh {
+pub fn load(allocator: std.mem.Allocator, jpk: []const u8, materials: []const Material, packing: Packing) !track_model.Track {
     if (materials.len == 0) return error.NoMaterials;
     var triangles: std.ArrayList(Triangle) = .empty;
     defer triangles.deinit(allocator);
@@ -34,7 +34,7 @@ pub fn load(allocator: std.mem.Allocator, jpk: []const u8, materials: []const Ma
         try chunk(allocator, entry.data, materials, packing, index, &triangles);
         index = std.math.add(u16, index, 1) catch return error.TooManyChunks;
     }
-    return mesh.Mesh.init(allocator, triangles.items, materials);
+    return track_model.Track.init(allocator, triangles.items, materials);
 }
 
 // header: box, -triangle count, -vertex count, code count, vertex and triangle offsets, 4-char codes at 52

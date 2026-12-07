@@ -1,6 +1,6 @@
 const std = @import("std");
 const car_model = @import("car.zig");
-const d3math = @import("../shared/d3math.zig");
+const d3math = @import("world").d3math;
 const Wheel = @import("force.zig").Wheel;
 
 const Car = @import("../car.zig").Car;

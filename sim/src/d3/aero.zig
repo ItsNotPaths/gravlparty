@@ -1,5 +1,5 @@
-const body = @import("../shared/body.zig");
-const vec = @import("../shared/vec.zig");
+const body = @import("world").body;
+const vec = @import("world").vec;
 const car_model = @import("car.zig");
 const Car = @import("../car.zig").Car;
 const Wheel = @import("force.zig").Wheel;

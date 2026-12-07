@@ -231,17 +231,17 @@ fn accelerates(text: [:0]const u8) !void {
 }
 
 // a flat 100 m square of one material
-fn square(material: fh.material.Material) !fh.mesh.Mesh {
-    const Triangle = fh.mesh.Triangle;
+fn square(material: fh.material.Material) !fh.track.Track {
+    const Triangle = fh.track.Triangle;
     const quad = [2]Triangle{
         .fromCorners(.{ .{ -50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, 50, 0 } }, 0),
         .fromCorners(.{ .{ 50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, -50, 0 } }, 0),
     };
-    return fh.mesh.Mesh.init(std.testing.allocator, &quad, &.{material});
+    return fh.track.Track.init(std.testing.allocator, &quad, &.{material});
 }
 
 // m/s lost in 1 s of full braking from 20 m/s
-fn braking(track: *const fh.mesh.Mesh) !f32 {
+fn braking(track: *const fh.track.Track) !f32 {
     var loaded = try roadster();
     loaded.state.body.position[1] = 40;
     for (0..180) |_| car.step(loaded.parameters, &loaded.state, .{ .gear = 1 }, .{ .track = track }, 1.0 / 60.0);

@@ -3,8 +3,8 @@
 // CalcForceTorque 0x82e341d0, CalcFrictionForceTorque 0x82e31bf8, StateStep 0x82e26360.
 // Unsupported: frozen as ported, not part of the world (ws.md, workstream W).
 const std = @import("std");
-const vec = @import("../shared/vec.zig");
-const body_model = @import("../shared/body.zig");
+const vec = @import("world").vec;
+const body_model = @import("world").body;
 const ground_model = @import("../shared/ground.zig");
 const Material = @import("../material.zig").Material;
 const CurveGrip = @import("../material.zig").CurveGrip;

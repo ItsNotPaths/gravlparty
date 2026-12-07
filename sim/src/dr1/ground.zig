@@ -6,7 +6,7 @@ const body_model = @import("body.zig");
 const math = @import("math.zig");
 const suspension = @import("suspension.zig");
 const tyre = @import("tyre.zig");
-const mesh = @import("../shared/mesh.zig");
+const track_model = @import("../shared/track.zig");
 
 const V4 = body_model.V4;
 const dot4 = body_model.dot4;
@@ -47,7 +47,7 @@ pub const Car = extern struct {
 };
 
 pub const Ground = extern struct {
-    track: *const mesh.Mesh,
+    track: *const track_model.Track,
     materials: [*]const Material, // one per track material
     compounds: [4][*]const tyre.SubTyre, // each wheel's tyre compound (RuntimeTyre+0x28)
     compound_lens: [4]u32,
@@ -214,7 +214,7 @@ fn gameLanes(vector: V4) V4 {
 }
 
 // 0xe0ab10 getTrianglesFromStaticCQTCs, on the mesh: the triangles testTriangleWithAABB passes, in mesh order
-pub fn gather(track: *const mesh.Mesh, low: V4, high: V4, cache: *Cache) void {
+pub fn gather(track: *const track_model.Track, low: V4, high: V4, cache: *Cache) void {
     if (!std.math.isFinite(@reduce(.Add, low + high))) return; // the mesh grid takes no NaN; the game's case is unchecked
     const half = (high - low) * splat(0.5);
     const center = half + low;
@@ -222,8 +222,8 @@ pub fn gather(track: *const mesh.Mesh, low: V4, high: V4, cache: *Cache) void {
     var near: [512]u32 = undefined;
     const low_xyz: @Vector(3, f32) = .{ low[0], low[1], low[2] };
     const high_xyz: @Vector(3, f32) = .{ high[0], high[1], high[2] };
-    for (track.faces(low_xyz - margin, high_xyz + margin, &near)) |face_index| {
-        const face = track.triangles[face_index];
+    for (track.mesh.faces(low_xyz - margin, high_xyz + margin, &near)) |face_index| {
+        const face = track.mesh.triangles[face_index];
         const corners: [3][4]f32 = .{ point(face.corners[0]), point(face.corners[1]), point(face.corners[2]) };
         if (!boxOverlaps(center, half, .{ corners[0], corners[1], corners[2] })) continue;
         if (cache.count == capacity) return;

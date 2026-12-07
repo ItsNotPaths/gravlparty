@@ -1,9 +1,9 @@
 // The world's level: triangles nothing moves, each with the surface a hull meets on it (ws.md, workstream S)
-const body_model = @import("../shared/body.zig");
-const mesh_model = @import("../shared/mesh.zig");
+const body_model = @import("body.zig");
+const mesh_model = @import("mesh.zig");
 const Mesh = mesh_model.Mesh;
 const contact = @import("contact.zig");
-const allocator = @import("../sim.zig").allocator;
+const allocator = @import("abi.zig").allocator;
 
 pub const Level = struct {
     mesh: ?Mesh = null, // a triangle's material indexes surfaces; null: no level, nothing to meet
@@ -17,7 +17,7 @@ pub const Level = struct {
 
     // copies of triangles and surfaces
     pub fn setTriangles(level: *Level, triangles: []const mesh_model.Triangle, surfaces: []const contact.Surface) !void {
-        var mesh = try Mesh.init(allocator, triangles, &.{});
+        var mesh = try Mesh.init(allocator, triangles);
         errdefer mesh.deinit();
         const own = try allocator.dupe(contact.Surface, surfaces);
         level.deinit();

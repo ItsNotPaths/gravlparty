@@ -1,11 +1,11 @@
-// gravlparty's world through its C ABI (../../src/world/exports.zig): the level, the props and the car's
-// hull meet there. Every call checks its pointers and slots; false: nothing changed.
+// gravlparty's world through its C ABI (../../world/src/exports.zig, built by ../../world/build.zig): the level, the
+// props and the car's hull meet there. Every call checks its pointers and slots; false: nothing changed.
 package gravlparty
 
 when ODIN_OS == .Windows {
-	foreign import world_library {"../../zig-out/lib/sim.lib", "system:ntdll.lib"} // zig's std calls ntdll directly
+	foreign import world_library {"../../world/zig-out/lib/world.lib", "system:ntdll.lib"} // zig's std calls ntdll directly
 } else {
-	foreign import world_library "../../zig-out/lib/libsim.a"
+	foreign import world_library "../../world/zig-out/lib/libworld.a"
 }
 
 World :: struct {}

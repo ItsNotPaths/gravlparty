@@ -1,7 +1,7 @@
 // Car to the step's Params: the curve tables, brake pressures, gear ratios and the speed-sensitive lock.
 // FH2 SetWheelsFromInit 0x82e2e398, InitSpeedSensitiveSteeringCurve, InitGearBasedShiftPoints.
 const std = @import("std");
-const vec = @import("../shared/vec.zig");
+const vec = @import("world").vec;
 const car_model = @import("../car.zig");
 const tyre = @import("tyre.zig");
 const suspension = @import("suspension.zig");

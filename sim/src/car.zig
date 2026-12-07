@@ -1,7 +1,7 @@
 // One car's constants, in plain physical terms (docs/car.md). Per-frame state stays in each game's State.
 // Only the car's name says where it comes from. null: the car does not have that part; the step treats it as absent.
-const vec = @import("shared/vec.zig");
-const body = @import("shared/body.zig");
+const vec = @import("world").vec;
+const body = @import("world").body;
 const bumps = @import("shared/bumps.zig");
 const chassis = @import("shared/chassis.zig");
 const car_types = @import("dr1/car.zig");

@@ -1,17 +1,17 @@
 const std = @import("std");
 const sim_model = @import("sim.zig");
-const vec = @import("shared/vec.zig");
-const body_model = @import("shared/body.zig");
+const vec = @import("world").vec;
+const body_model = @import("world").body;
 const force = @import("d3/force.zig");
 const suspension = @import("d3/suspension.zig");
-const mesh = @import("shared/mesh.zig");
+const track_model = @import("shared/track.zig");
 const zon = @import("zon.zig");
 const material_model = @import("material.zig");
 const Material = material_model.Material;
 const dr1_car = @import("dr1/car.zig");
 const dr1_ground = @import("dr1/ground.zig");
 const fh_car = @import("fh/car.zig");
-const Mesh = mesh.Mesh;
+const Track = track_model.Track;
 
 const Sim = sim_model.Sim;
 const V3 = vec.V3;
@@ -44,21 +44,21 @@ pub export fn sim_load_mesh(sim: ?*Sim, corners: ?[*]const [3][3]f32, codes: ?[*
     const triangle_corners = (corners orelse return false)[0..count];
     const triangle_codes = (codes orelse return false)[0..count];
     for (triangle_corners) |triangle| for (triangle) |corner| for (corner) |value| if (!std.math.isFinite(value)) return false;
-    const track = loadMesh(triangle_corners, triangle_codes, materials_path orelse return false) catch return false;
+    const track = loadTrack(triangle_corners, triangle_codes, materials_path orelse return false) catch return false;
     target.setTrack(track) catch return false;
     return true;
 }
 
-fn loadMesh(corners: []const [3][3]f32, codes: []const [4]u8, materials_path: [*:0]const u8) !Mesh {
+fn loadTrack(corners: []const [3][3]f32, codes: []const [4]u8, materials_path: [*:0]const u8) !Track {
     var files: std.heap.ArenaAllocator = .init(allocator);
     defer files.deinit();
     const materials = try zon.load([]Material, allocator, files.allocator(), std.mem.span(materials_path));
     if (materials.len == 0) return error.NoMaterials;
     if (materials.len > std.math.maxInt(u16) + 1) return error.TooManyMaterials; // a triangle's index is a u16
-    const triangles = try allocator.alloc(mesh.Triangle, corners.len);
+    const triangles = try allocator.alloc(track_model.Triangle, corners.len);
     defer allocator.free(triangles);
     for (triangles, corners, codes) |*triangle, triangle_corners, code| triangle.* = .fromCorners(.{ triangle_corners[0], triangle_corners[1], triangle_corners[2] }, @intCast(material_model.find(materials, code) orelse 0));
-    return Mesh.init(allocator, triangles, materials);
+    return Track.init(allocator, triangles, materials);
 }
 
 // false: no track
@@ -66,7 +66,7 @@ pub export fn view_track_triangle_count(sim: ?*const Sim, out: ?*u32) bool {
     const target = sim orelse return false;
     const result = out orelse return false;
     const track = target.level.track orelse return false;
-    result.* = @intCast(track.triangles.len);
+    result.* = @intCast(track.mesh.triangles.len);
     return true;
 }
 
@@ -77,8 +77,8 @@ pub export fn view_track_triangles(sim: ?*const Sim, corners: ?[*][3][3]f32, cod
     const code_list = codes orelse return false;
     const written = count orelse return false;
     const track = target.level.track orelse return false;
-    const taken = @min(limit, track.triangles.len);
-    for (track.triangles[0..taken], corner_list[0..taken], code_list[0..taken]) |triangle, *out, *code| {
+    const taken = @min(limit, track.mesh.triangles.len);
+    for (track.mesh.triangles[0..taken], corner_list[0..taken], code_list[0..taken]) |triangle, *out, *code| {
         for (out, triangle.corners) |*target_corner, corner| target_corner.* = corner;
         code.* = track.materials[triangle.material].code();
     }
@@ -150,7 +150,7 @@ fn viewD3(level: *const sim_model.Level, car: sim_model.Car, state: force.State,
     }
 }
 
-fn viewDr1(state: dr1_car.State, track: ?*const Mesh) CarView {
+fn viewDr1(state: dr1_car.State, track: ?*const Track) CarView {
     var out: CarView = .{ .engine_revolutions = rpm(state.engine.rate), .wheels = undefined };
     for (&out.wheels, state.wheels, state.data) |*wheel_view, wheel, data| {
         const V4 = @Vector(4, f32);

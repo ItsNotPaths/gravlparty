@@ -1,8 +1,8 @@
 // Body drag along each axis, side drag and downforce at the axles, wings. FH2 CalcAeroForceTorque 0x82e1caa8.
 // Drafting, damage, wind and the downforce-to-tyre hack are not ported.
 const std = @import("std");
-const vec = @import("../shared/vec.zig");
-const body_model = @import("../shared/body.zig");
+const vec = @import("world").vec;
+const body_model = @import("world").body;
 const Axles = @import("../car.zig").Axles;
 
 const V3 = vec.V3;

@@ -8,7 +8,7 @@ const body_model = @import("body.zig");
 const drivetrain_model = @import("drivetrain.zig");
 const engine_model = @import("engine.zig");
 const ground_model = @import("ground.zig");
-const mesh = @import("../shared/mesh.zig");
+const track_model = @import("../shared/track.zig");
 const sim_root = @import("../sim.zig");
 const softness = @import("softness.zig");
 const world = @import("world.zig");
@@ -210,17 +210,17 @@ export fn dr1_slow_down(state: *car_model.State, dt: f32, blend: f32, params: *c
 }
 
 // the track a Sim loaded (sim_load_dr1_track), and its material codes
-export fn dr1_track(sim: *const sim_root.Sim) ?*const mesh.Mesh {
+export fn dr1_track(sim: *const sim_root.Sim) ?*const track_model.Track {
     return if (sim.level.track) |*track| track else null;
 }
 
-export fn dr1_track_codes(track: *const mesh.Mesh, out: [*][4]u8, limit: u32) u32 {
+export fn dr1_track_codes(track: *const track_model.Track, out: [*][4]u8, limit: u32) u32 {
     const count = @min(track.materials.len, limit);
     for (track.materials[0..count], out[0..count]) |material, *code| code.* = material.code();
     return @intCast(track.materials.len);
 }
 
-export fn dr1_gather(track: *const mesh.Mesh, low: *const [4]f32, high: *const [4]f32, out: *[100]ground_model.Triangle) u32 {
+export fn dr1_gather(track: *const track_model.Track, low: *const [4]f32, high: *const [4]f32, out: *[100]ground_model.Triangle) u32 {
     var cache: ground_model.Cache = .{};
     ground_model.gather(track, low.*, high.*, &cache);
     @memcpy(out[0..cache.count], cache.items());
@@ -285,13 +285,13 @@ export fn dr1_spec_load_materials(path: [*:0]const u8, out: [*]ground_model.Mate
 const Loaded = struct { files: std.heap.ArenaAllocator, car: @import("../car.zig").Car, materials: []ground_model.Material };
 var loaded: ?Loaded = null;
 
-export fn dr1_spec_load(car_path: [*:0]const u8, materials_path: [*:0]const u8, track: *const mesh.Mesh) bool {
+export fn dr1_spec_load(car_path: [*:0]const u8, materials_path: [*:0]const u8, track: *const track_model.Track) bool {
     if (loaded) |previous| previous.files.deinit();
     loaded = specLoad(car_path, materials_path, track) catch null;
     return loaded != null;
 }
 
-fn specLoad(car_path: [*:0]const u8, materials_path: [*:0]const u8, track: *const mesh.Mesh) !Loaded {
+fn specLoad(car_path: [*:0]const u8, materials_path: [*:0]const u8, track: *const track_model.Track) !Loaded {
     const allocator = sim_root.allocator;
     var files: std.heap.ArenaAllocator = .init(allocator);
     errdefer files.deinit();
@@ -309,7 +309,7 @@ export fn dr1_spec_apply(state: *car_model.State) void {
     spec.apply(loaded.?.car, state);
 }
 
-export fn dr1_spec_ground(state: *const car_model.State, track: *const mesh.Mesh, out: *ground_model.Ground) void {
+export fn dr1_spec_ground(state: *const car_model.State, track: *const track_model.Track, out: *ground_model.Ground) void {
     out.* = spec.groundOf(loaded.?.car, state.*, track, loaded.?.materials.ptr);
 }
 
@@ -352,12 +352,12 @@ export fn dr1_integrate_in_world(pose: *body_model.WorldPose, dt: f32) void {
 }
 
 // the physics world after car.frame for the loaded car (dr1_spec_load); start: the pose before car.frame
-export fn dr1_world_step(state: *car_model.State, start: *const [4][4]f32, track: *const mesh.Mesh, dt: f32) void {
+export fn dr1_world_step(state: *car_model.State, start: *const [4][4]f32, track: *const track_model.Track, dt: f32) void {
     world.step(loaded.?.car, state, start.*, track, dt);
 }
 
 // the loaded car's hull against the track from an integrated world pose; false: the car has no hull
-export fn dr1_body_contacts(pose: *body_model.WorldPose, track: *const mesh.Mesh, dt: f32) bool {
+export fn dr1_body_contacts(pose: *body_model.WorldPose, track: *const track_model.Track, dt: f32) bool {
     const car = loaded.?.car;
     world.collide(car.rigid(), car.hull orelse return false, pose, track, dt);
     return true;
@@ -374,7 +374,7 @@ export fn dr1_car_set_hull(car_path: [*:0]const u8, corners: [*]const [3]f32, co
     const pieces = arena_allocator.alloc(chassis.Piece, count) catch return false;
     var offset: usize = 0;
     for (pieces, counts[0..count]) |*slot, corner_count| {
-        const piece = arena_allocator.alloc(@import("../shared/vec.zig").V3, corner_count) catch return false;
+        const piece = arena_allocator.alloc(@import("world").vec.V3, corner_count) catch return false;
         for (piece, corners[offset..][0..corner_count]) |*target, source| target.* = source;
         slot.* = piece;
         offset += corner_count;
@@ -387,10 +387,10 @@ export fn dr1_car_set_hull(car_path: [*:0]const u8, corners: [*]const [3]f32, co
 pub const BodyContact = extern struct { point: [3]f32, normal: [3]f32, depth: f32, piece: u32 };
 
 // the contacts world.collide would solve, for the tools
-export fn dr1_body_contact_list(pose: *const body_model.WorldPose, track: *const mesh.Mesh, out: [*]BodyContact, limit: u32) u32 {
+export fn dr1_body_contact_list(pose: *const body_model.WorldPose, track: *const track_model.Track, out: [*]BodyContact, limit: u32) u32 {
     const hull = loaded.?.car.hull orelse return 0;
     const rows = pose.rows;
-    const shared_state: @import("../shared/body.zig").State = .{ .position = .{ rows[3][0], rows[3][1], rows[3][2] }, .axes = .{ .{ rows[0][0], rows[0][1], rows[0][2] }, .{ rows[1][0], rows[1][1], rows[1][2] }, .{ rows[2][0], rows[2][1], rows[2][2] } }, .velocity = @splat(0), .angular_velocity = @splat(0) };
+    const shared_state: @import("world").body.State = .{ .position = .{ rows[3][0], rows[3][1], rows[3][2] }, .axes = .{ .{ rows[0][0], rows[0][1], rows[0][2] }, .{ rows[1][0], rows[1][1], rows[1][2] }, .{ rows[2][0], rows[2][1], rows[2][2] } }, .velocity = @splat(0), .angular_velocity = @splat(0) };
     var found: [256]chassis.Contact = undefined;
     const contacts = chassis.collide(hull, shared_state, track, &found);
     const count = @min(contacts.len, limit);

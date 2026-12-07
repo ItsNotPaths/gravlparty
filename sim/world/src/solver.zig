@@ -1,9 +1,9 @@
 // The velocity solve and position pass over the contacts of the world (ws.md, workstream W). Not game correct.
 // One row for every pair: a static side is a body with inverse mass 0 and no motion
 const std = @import("std");
-const body_model = @import("../shared/body.zig");
-const chassis = @import("../shared/chassis.zig");
-const vec = @import("../shared/vec.zig");
+const body_model = @import("body.zig");
+const hull_model = @import("hull.zig");
+const vec = @import("vec.zig");
 const contact = @import("contact.zig");
 
 const V3 = vec.V3;

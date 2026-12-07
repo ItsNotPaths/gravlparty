@@ -1,19 +1,18 @@
 // The world in the C ABI (world.zig). Every export checks its pointers and slots; false: nothing changed
 const std = @import("std");
-// (hole world-own-root :tags (world) :sev missing-system) the world builds only inside sim.zig's library and takes its allocator, ABI state types and input checks from it; it needs a root of its own that rbr-native can fetch alone
-const sim_model = @import("../sim.zig");
-const body_model = @import("../shared/body.zig");
-const chassis = @import("../shared/chassis.zig");
-const vec = @import("../shared/vec.zig");
+const abi = @import("abi.zig");
+const body_model = @import("body.zig");
+const hull_model = @import("hull.zig");
+const vec = @import("vec.zig");
 const V3 = vec.V3;
-const mesh_model = @import("../shared/mesh.zig");
+const mesh_model = @import("mesh.zig");
 const contact = @import("contact.zig");
 const solver = @import("solver.zig");
 const world_model = @import("world.zig");
 
 const World = world_model.World;
 const max_loose = world_model.max_loose;
-const allocator = sim_model.allocator;
+const allocator = abi.allocator;
 
 // a world of slot_count open slots, its own count: 8 for a Sim's seats, 64 for RBR. null: 0 or past world max_slot_count, or no
 // memory
@@ -51,7 +50,7 @@ pub const FreeBody = extern struct {
     margin: f32, // m the shape reaches past its corners
     friction: f32,
     softness: f32, // N s/m: the normal impulse per m of depth a track contact may give
-    crush_speed: f32 = chassis.default_crush_speed, // m/s closing past which it gives way and slides; infinite: rigid
+    crush_speed: f32 = hull_model.default_crush_speed, // m/s closing past which it gives way and slides; infinite: rigid
     pieces: ?[*]const Piece,
     piece_count: u32,
 };
@@ -60,16 +59,16 @@ pub const Piece = extern struct { corners: ?[*]const [3]f32, corner_count: u32 }
 
 // the body copied into its own memory, at the pose with its motion; null: a null pointer, past contact.max_corners in
 // all, or a value that would break a step
-fn placeFree(given: ?*const FreeBody, pose: ?*const sim_model.State) ?world_model.Free {
+fn placeFree(given: ?*const FreeBody, pose: ?*const abi.State) ?world_model.Free {
     const body = given orelse return null;
     const start = pose orelse return null;
-    if (!sim_model.validState(start.*)) return null;
+    if (!abi.validState(start.*)) return null;
     var files: std.heap.ArenaAllocator = .init(allocator);
     const free_body = copyBody(body.*, files.allocator()) catch {
         files.deinit();
         return null;
     };
-    return .{ .body = free_body, .state = sim_model.fromAbi(start.*), .files = files };
+    return .{ .body = free_body, .state = abi.fromAbi(start.*), .files = files };
 }
 
 fn copyBody(given: FreeBody, arena: std.mem.Allocator) !world_model.FreeBody {
@@ -81,7 +80,7 @@ fn copyBody(given: FreeBody, arena: std.mem.Allocator) !world_model.FreeBody {
         corner_total += piece.corner_count;
         if (corner_total > contact.max_corners) return error.InvalidBody;
     }
-    const pieces = try arena.alloc(chassis.Piece, given_pieces.len);
+    const pieces = try arena.alloc(hull_model.Piece, given_pieces.len);
     for (pieces, given_pieces) |*piece, given_piece| {
         const corners = try arena.alloc(V3, given_piece.corner_count);
         for (corners, given_piece.corners.?[0..given_piece.corner_count]) |*corner, value| corner.* = value;
@@ -100,7 +99,7 @@ fn copyBody(given: FreeBody, arena: std.mem.Allocator) !world_model.FreeBody {
 }
 
 // a solid body at the pose, in an open slot: it pushes the cars and is in the snapshot
-pub export fn world_add_body(world: ?*World, slot: u32, body: ?*const FreeBody, pose: ?*const sim_model.State) bool {
+pub export fn world_add_body(world: ?*World, slot: u32, body: ?*const FreeBody, pose: ?*const abi.State) bool {
     const target = world orelse return false;
     if (slot >= target.slots.len or target.slots[slot] != .open) return false;
     target.addFree(slot, placeFree(body, pose) orelse return false);
@@ -110,7 +109,7 @@ pub export fn world_add_body(world: ?*World, slot: u32, body: ?*const FreeBody, 
 // a solid body as world_add_body's that sleeps by the rule, as a woken prop does, but in its own slot: asleep it does
 // not move and is fixed to every other body until a push faster than the rule's speed wakes it. false and nothing
 // changed: world_add_body's, or a settle value not finite, negative or out of range
-pub export fn world_add_settling_body(world: ?*World, slot: u32, body: ?*const FreeBody, pose: ?*const sim_model.State, rule: ?*const SettleRule) bool {
+pub export fn world_add_settling_body(world: ?*World, slot: u32, body: ?*const FreeBody, pose: ?*const abi.State, rule: ?*const SettleRule) bool {
     const target = world orelse return false;
     const given = rule orelse return false;
     if (slot >= target.slots.len or target.slots[slot] != .open) return false;
@@ -124,7 +123,7 @@ pub export fn world_add_settling_body(world: ?*World, slot: u32, body: ?*const F
 // a car its host steps, at the pose, in an open slot. Each step, as a solid body's: the host steps its vehicle up to
 // its new velocity and sets its state (world_set_hosted_state); world_step solves its contacts, the level's and the
 // other bodies', as a car's; the host reads the state back and moves it
-pub export fn world_add_hosted_car(world: ?*World, slot: u32, body: ?*const FreeBody, pose: ?*const sim_model.State) bool {
+pub export fn world_add_hosted_car(world: ?*World, slot: u32, body: ?*const FreeBody, pose: ?*const abi.State) bool {
     const target = world orelse return false;
     if (slot >= target.slots.len or target.slots[slot] != .open) return false;
     target.addHosted(slot, placeFree(body, pose) orelse return false);
@@ -132,17 +131,17 @@ pub export fn world_add_hosted_car(world: ?*World, slot: u32, body: ?*const Free
 }
 
 // a hosted car's state after its host's step. false: not a hosted car's slot, or a state that would break a step
-pub export fn world_set_hosted_state(world: ?*World, slot: u32, state: ?*const sim_model.State) bool {
+pub export fn world_set_hosted_state(world: ?*World, slot: u32, state: ?*const abi.State) bool {
     const target = world orelse return false;
     const given = state orelse return false;
-    if (slot >= target.slots.len or target.slots[slot] != .hosted or !sim_model.validState(given.*)) return false;
-    target.slots[slot].hosted.state = sim_model.fromAbi(given.*);
+    if (slot >= target.slots.len or target.slots[slot] != .hosted or !abi.validState(given.*)) return false;
+    target.slots[slot].hosted.state = abi.fromAbi(given.*);
     return true;
 }
 
 // a loose body at the pose, in an open place: the solid ones push it, it never pushes them, it is not in
 // the snapshot, and world_step_loose steps it
-pub export fn world_add_loose_body(world: ?*World, index: u32, body: ?*const FreeBody, pose: ?*const sim_model.State) bool {
+pub export fn world_add_loose_body(world: ?*World, index: u32, body: ?*const FreeBody, pose: ?*const abi.State) bool {
     const target = world orelse return false;
     if (index >= max_loose or target.loose[index] != null) return false;
     target.addLoose(index, placeFree(body, pose) orelse return false);
@@ -244,7 +243,7 @@ fn onAbi(on: world_model.On) struct { u32, u32 } {
         .slot => |slot| .{ .slot, slot },
         .prop => |prop| .{ .prop, prop },
     };
-    return .{ @intFromEnum(kind), index };
+    return .{ @backingInt(kind), index };
 }
 
 // a body's touch: normal the way out for it; depth < 0 a gap its motion can close in the step; velocity the other
@@ -255,18 +254,18 @@ pub const WorldTouch = extern struct { point: [3]f32, normal: [3]f32, depth: f32
 // other slots' bodies and the sleeping props, out to what its motion can close in a step of dt. Nothing moves or
 // wakes. At most limit, the ones found first; how many in count. false: a null pointer, a slot out of range or open,
 // a body world_add_body refuses, a pose not finite, dt out of (0, sim max_dt]
-pub export fn world_touches(world: ?*World, slot: u32, body: ?*const FreeBody, pose: ?*const sim_model.State, dt: f32, out: ?[*]WorldTouch, limit: u32, count: ?*u32) bool {
+pub export fn world_touches(world: ?*World, slot: u32, body: ?*const FreeBody, pose: ?*const abi.State, dt: f32, out: ?[*]WorldTouch, limit: u32, count: ?*u32) bool {
     const target = world orelse return false;
     const given = body orelse return false;
     const start = pose orelse return false;
     const list = out orelse return false;
     const written = count orelse return false;
-    if (slot >= target.slots.len or target.slots[slot] == .open or !sim_model.validState(start.*) or !sim_model.validDt(dt)) return false;
-    var memory: [contact.max_corners * (@sizeOf(chassis.Piece) + @sizeOf(V3)) + 64]u8 align(16) = undefined;
+    if (slot >= target.slots.len or target.slots[slot] == .open or !abi.validState(start.*) or !abi.validDt(dt)) return false;
+    var memory: [contact.max_corners * (@sizeOf(hull_model.Piece) + @sizeOf(V3)) + 64]u8 align(16) = undefined;
     var fixed: std.heap.FixedBufferAllocator = .init(&memory);
     const free_body = copyBody(given.*, fixed.allocator()) catch return false;
     var found: [contact.max_contacts]world_model.Touch = undefined;
-    const touches = target.touches(slot, free_body, sim_model.fromAbi(start.*), found[0..@min(limit, found.len)], dt);
+    const touches = target.touches(slot, free_body, abi.fromAbi(start.*), found[0..@min(limit, found.len)], dt);
     for (touches, list[0..touches.len]) |touch, *result| {
         const on, const index = onAbi(touch.on);
         result.* = .{ .point = touch.point, .normal = touch.normal, .depth = touch.depth, .velocity = touch.velocity, .on = on, .index = index };
@@ -290,7 +289,7 @@ pub export fn world_remove(world: ?*World, slot: u32) bool {
 // the loose bodies are not stepped: a rollback steps again. false: dt out of (0, sim max_dt]
 pub export fn world_step(world: ?*World, dt: f32) bool {
     const target = world orelse return false;
-    if (!sim_model.validDt(dt)) return false;
+    if (!abi.validDt(dt)) return false;
     target.step(dt);
     return true;
 }
@@ -298,29 +297,29 @@ pub export fn world_step(world: ?*World, dt: f32) bool {
 // once a real step, after world_step, never in a rollback's steps: the loose bodies
 pub export fn world_step_loose(world: ?*World, dt: f32) bool {
     const target = world orelse return false;
-    if (!sim_model.validDt(dt)) return false;
+    if (!abi.validDt(dt)) return false;
     target.stepLoose(dt);
     return true;
 }
 
-pub export fn world_get_state(world: ?*const World, slot: u32, out: ?*sim_model.State) bool {
+pub export fn world_get_state(world: ?*const World, slot: u32, out: ?*abi.State) bool {
     const target = world orelse return false;
     const result = out orelse return false;
     if (slot >= target.slots.len) return false;
     switch (target.slots[slot]) {
         .open => return false,
-        .free, .hosted => |free| result.* = sim_model.toAbi(free.state),
-        .prop => |prop| result.* = sim_model.toAbi(prop.state),
+        .free, .hosted => |free| result.* = abi.toAbi(free.state),
+        .prop => |prop| result.* = abi.toAbi(prop.state),
     }
     return true;
 }
 
-pub export fn world_get_loose_state(world: ?*const World, index: u32, out: ?*sim_model.State) bool {
+pub export fn world_get_loose_state(world: ?*const World, index: u32, out: ?*abi.State) bool {
     const target = world orelse return false;
     const result = out orelse return false;
     if (index >= max_loose) return false;
     const free = target.loose[index] orelse return false;
-    result.* = sim_model.toAbi(free.state);
+    result.* = abi.toAbi(free.state);
     return true;
 }
 
@@ -396,10 +395,10 @@ fn buildProps(props: *world_model.Props, models: []const PropModel, placements: 
     @memset(props.places, .placed);
     for (placements, props.model_of, props.placements) |placement, *model, *placed| {
         if (placement.model >= models.len) return false;
-        const pose: sim_model.State = .{ .position = placement.position, .axes = placement.axes, .velocity = @splat(0), .angular_velocity = @splat(0) };
-        if (!sim_model.validState(pose)) return false;
+        const pose: abi.State = .{ .position = placement.position, .axes = placement.axes, .velocity = @splat(0), .angular_velocity = @splat(0) };
+        if (!abi.validState(pose)) return false;
         model.* = placement.model;
-        placed.* = sim_model.fromAbi(pose);
+        placed.* = abi.fromAbi(pose);
     }
     return true;
 }
@@ -415,15 +414,15 @@ fn settleOf(given: SettleRule) !world_model.Settle {
 }
 
 // where a level prop is and how it moves, asleep or awake; false: a null pointer, a prop past the props or one lost
-pub export fn world_get_prop_state(world: ?*const World, index: u32, out: ?*sim_model.State) bool {
+pub export fn world_get_prop_state(world: ?*const World, index: u32, out: ?*abi.State) bool {
     const target = world orelse return false;
     const result = out orelse return false;
     if (index >= target.props.places.len) return false;
     result.* = switch (target.props.places[index]) {
-        .placed => sim_model.toAbi(target.props.placements[index]),
-        .asleep => |pose| sim_model.toAbi(pose),
-        .awake => |slot| sim_model.toAbi(target.slots[slot].prop.state),
-        .loose => |place| sim_model.toAbi(target.loose_props[place].?.state),
+        .placed => abi.toAbi(target.props.placements[index]),
+        .asleep => |pose| abi.toAbi(pose),
+        .awake => |slot| abi.toAbi(target.slots[slot].prop.state),
+        .loose => |place| abi.toAbi(target.loose_props[place].?.state),
         .lost, .held => return false,
     };
     return true;
@@ -472,11 +471,11 @@ pub export fn world_add_held_props(world: ?*World, models: ?[*]const PropModel, 
 
 // a held prop into the world at the pose, awake, in the lowest open slot past the cars' kept ones. false and nothing
 // changed: a null pointer, a prop past the props or not held, a pose that would break a step, or no slot open
-pub export fn world_release_prop(world: ?*World, index: u32, pose: ?*const sim_model.State) bool {
+pub export fn world_release_prop(world: ?*World, index: u32, pose: ?*const abi.State) bool {
     const target = world orelse return false;
     const start = pose orelse return false;
-    if (index >= target.props.places.len or target.props.places[index] != .held or !sim_model.validState(start.*)) return false;
-    return target.releaseProp(index, sim_model.fromAbi(start.*));
+    if (index >= target.props.places.len or target.props.places[index] != .held or !abi.validState(start.*)) return false;
+    return target.releaseProp(index, abi.fromAbi(start.*));
 }
 
 // keeps the lowest count slots for cars: no prop wakes into one; a match's setting, before its first step. false: a

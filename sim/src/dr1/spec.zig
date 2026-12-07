@@ -5,7 +5,7 @@
 const std = @import("std");
 const spec = @import("../car.zig");
 const material_model = @import("../material.zig");
-const mesh = @import("../shared/mesh.zig");
+const track_model = @import("../shared/track.zig");
 const car_model = @import("car.zig");
 const drivetrain_model = @import("drivetrain.zig");
 const ground_model = @import("ground.zig");
@@ -600,7 +600,7 @@ fn treeDiffOf(diff: drivetrain_model.Diff) spec.TreeDiff {
 }
 
 // the ground updateAll takes for constants in state on track; materials: by the track's material index
-pub fn groundOf(car: Car, state: State, track: *const mesh.Mesh, materials: [*]const ground_model.Material) ground_model.Ground {
+pub fn groundOf(car: Car, state: State, track: *const track_model.Track, materials: [*]const ground_model.Material) ground_model.Ground {
     var ground: ground_model.Ground = .{
         .track = track,
         .materials = materials,
@@ -622,7 +622,7 @@ pub fn groundOf(car: Car, state: State, track: *const mesh.Mesh, materials: [*]c
 }
 
 // all materials, picked by the track's material codes; a code not in the list gets zeroes
-pub fn trackMaterials(allocator: std.mem.Allocator, track: *const mesh.Mesh, all: []const Material) ![]ground_model.Material {
+pub fn trackMaterials(allocator: std.mem.Allocator, track: *const track_model.Track, all: []const Material) ![]ground_model.Material {
     const result = try allocator.alloc(ground_model.Material, track.materials.len);
     for (result, track.materials) |*entry, track_material| {
         entry.* = std.mem.zeroes(ground_model.Material);

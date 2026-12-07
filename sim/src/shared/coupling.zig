@@ -1,6 +1,6 @@
 const std = @import("std");
-const body_model = @import("body.zig");
-const vec = @import("vec.zig");
+const body_model = @import("world").body;
+const vec = @import("world").vec;
 
 const V3 = vec.V3;
 const splat = vec.splat;

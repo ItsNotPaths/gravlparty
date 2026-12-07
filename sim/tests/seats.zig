@@ -1,32 +1,48 @@
 // D3 and DR1 cars in a Sim's seats, sharing its world, on made-up hatches (sim/data/cars/hatch.zon) and a coupe
 // (coupe.zon, DR1): a car runs its own Sim's bits until it meets another, a restored Sim runs the same bits.
 const std = @import("std");
-const root = @import("world");
+const root = @import("seats");
 const data = @import("data");
-const common = @import("world_common.zig");
 
 const sim = root.sim;
 const exports = root.exports;
 const pack = root.pack;
+const Track = root.track.Track;
+const Triangle = root.track.Triangle;
 const expect = std.testing.expect;
-const dt = common.dt;
-const steps = common.steps;
-const poses = common.poses;
-const taken = common.taken;
+const dt = sim.d3_dt;
+const steps = 150;
+
+// two cars head on: seat 0 from the origin along -y, seat 3 from y = -14 back toward it, 0.6 m apart across
+const poses = [2]sim.State{
+    .{ .position = .{ 0, 0, 0.39 }, .axes = .{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } }, .velocity = @splat(0), .angular_velocity = @splat(0) },
+    .{ .position = .{ 0.6, -14, 0.39 }, .axes = .{ .{ -1, 0, 0 }, .{ 0, -1, 0 }, .{ 0, 0, 1 } }, .velocity = @splat(0), .angular_velocity = @splat(0) },
+};
+const taken = [2]usize{ 0, 3 };
 
 const hatch_path = "data/cars/hatch.zon";
 const coupe_path = "data/cars/coupe.zon";
 const materials_path = "data/materials/generic.zon";
 var files: std.heap.ArenaAllocator = .init(std.heap.page_allocator); // parsed test data, kept until exit
 
+const ground_triangles = [2]Triangle{
+    .fromCorners(.{ .{ -50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, 50, 0 } }, 0),
+    .fromCorners(.{ .{ 50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, -50, 0 } }, 0),
+};
+
+const wall_triangles = [2]Triangle{
+    .fromCorners(.{ .{ -50, -30, 0 }, .{ -50, -30, 5 }, .{ 50, -30, 0 } }, 0),
+    .fromCorners(.{ .{ 50, -30, 0 }, .{ -50, -30, 5 }, .{ 50, -30, 5 } }, 0),
+};
+
 // flat tarmac, a wall across the way ahead, 30 m along -y, facing +y
-fn level() !root.mesh.Mesh {
-    return tarmac(&(common.ground_triangles ++ common.wall_triangles));
+fn level() !Track {
+    return tarmac(&(ground_triangles ++ wall_triangles));
 }
 
-fn tarmac(triangles: []const root.mesh.Triangle) !root.mesh.Mesh {
+fn tarmac(triangles: []const Triangle) !Track {
     const materials = try root.zon.parse([]root.material.Material, std.testing.allocator, files.allocator(), data.materials);
-    return root.mesh.Mesh.init(sim.allocator, triangles, materials[root.material.find(materials, "TSD*".*).?..][0..1]);
+    return Track.init(sim.allocator, triangles, materials[root.material.find(materials, "TSD*".*).?..][0..1]);
 }
 
 fn input(step: usize, car: usize) sim.Input {
@@ -270,12 +286,12 @@ fn driveInto(into: Into) !Drive {
     defer alone.deinit();
     try alone.setTrack(try switch (into) {
         .wall => level(),
-        .box => tarmac(&common.ground_triangles),
+        .box => tarmac(&ground_triangles),
     });
     try expect(sim.sim_load_d3_car(&alone, 0, hatch_path, materials_path, &poses[0]));
     const slab_corners = [8][3]f32{ .{ -50, -0.5, -2.5 }, .{ 50, -0.5, -2.5 }, .{ -50, 0.5, -2.5 }, .{ 50, 0.5, -2.5 }, .{ -50, -0.5, 2.5 }, .{ 50, -0.5, 2.5 }, .{ -50, 0.5, 2.5 }, .{ 50, 0.5, 2.5 } };
     const slab_pieces = [1]exports.Piece{.{ .corners = &slab_corners, .corner_count = slab_corners.len }};
-    const slab_at = common.boxAt(0, -30.5, 2.5 + 2 * root.contact.level_hull.margin);
+    const slab_at: sim.State = .{ .position = .{ 0, -30.5, 2.5 + 2 * root.contact.level_hull.margin }, .axes = .{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } }, .velocity = @splat(0), .angular_velocity = @splat(0) };
     switch (into) {
         .wall => {},
         .box => |mass| {

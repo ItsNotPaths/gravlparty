@@ -2,11 +2,11 @@
 // One routine for every pair of pieces, a body's or a level triangle. A static is a body with inverse mass 0 and no
 // motion: nothing here asks whether a body is static
 const std = @import("std");
-const body_model = @import("../shared/body.zig");
-const chassis = @import("../shared/chassis.zig");
-const gjk = @import("../shared/gjk.zig");
-const mesh = @import("../shared/mesh.zig");
-const vec = @import("../shared/vec.zig");
+const body_model = @import("body.zig");
+const hull_model = @import("hull.zig");
+const gjk = @import("gjk.zig");
+const mesh = @import("mesh.zig");
+const vec = @import("vec.zig");
 
 const V3 = vec.V3;
 const splat = vec.splat;
@@ -16,11 +16,11 @@ const cross = vec.cross;
 pub const Body = struct {
     inverse_mass: f32,
     inverse_inertia: V3, // body frame diagonal, 1/(kg m^2)
-    hull: chassis.Hull,
+    hull: hull_model.Hull,
     state: *body_model.State,
     kind: Kind = .car,
 
-    pub fn of(rigid: body_model.Body, hull: chassis.Hull, state: *body_model.State, kind: Kind) Body {
+    pub fn of(rigid: body_model.Body, hull: hull_model.Hull, state: *body_model.State, kind: Kind) Body {
         return .{ .inverse_mass = 1 / rigid.mass, .inverse_inertia = splat(1) / rigid.inertia, .hull = hull, .state = state, .kind = kind };
     }
 
@@ -47,12 +47,12 @@ pub const Meets = struct {
     const kind_count = std.enums.values(Kind).len;
 
     pub fn set(meets: *Meets, first: Kind, second: Kind, meet: bool) void {
-        meets.table[@intFromEnum(first)][@intFromEnum(second)] = meet;
-        meets.table[@intFromEnum(second)][@intFromEnum(first)] = meet;
+        meets.table[@backingInt(first)][@backingInt(second)] = meet;
+        meets.table[@backingInt(second)][@backingInt(first)] = meet;
     }
 
     pub fn between(meets: Meets, first: Kind, second: Kind) bool {
-        return meets.table[@intFromEnum(first)][@intFromEnum(second)];
+        return meets.table[@backingInt(first)][@backingInt(second)];
     }
 };
 
@@ -63,7 +63,7 @@ pub const track_surface: Surface = .{ .friction = 0.55, .softness = std.math.inf
 
 // the level as a body: no mass, at the world frame and still; its pieces are its track's triangles, each with its
 // surface
-pub const level_hull: chassis.Hull = .{ .pieces = &.{}, .margin = chassis.track_margin, .friction = track_surface.friction, .softness = track_surface.softness, .crush_speed = std.math.inf(f32) };
+pub const level_hull: hull_model.Hull = .{ .pieces = &.{}, .margin = hull_model.track_margin, .friction = track_surface.friction, .softness = track_surface.softness, .crush_speed = std.math.inf(f32) };
 pub const still: body_model.State = .{ .position = splat(0), .axes = .{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } }, .velocity = splat(0), .angular_velocity = splat(0) };
 
 pub fn levelBody(state: *body_model.State) Body {
@@ -72,7 +72,7 @@ pub fn levelBody(state: *body_model.State) Body {
 
 // first < second; contact.normal: the way out for first; depth < 0: a gap. surface: second's at the contact.
 // second_piece: second's piece, or the level's triangle
-pub const Pair = struct { first: u16, second: u16, contact: chassis.Contact, surface: Surface, second_piece: u32 };
+pub const Pair = struct { first: u16, second: u16, contact: hull_model.Contact, surface: Surface, second_piece: u32 };
 
 pub const per_pair = 8; // contacts a piece keeps on a body
 pub const max_contacts = 256; // a small solve's (one car, a few cars); when full, a collide keeps the ones it found first
@@ -427,7 +427,7 @@ fn signedBy(axis: V3, references: []const V3) V3 {
 
 // a hull from a file that the contacts can take: pieces with corners, max_corners in all, finite values, a positive
 // softness and crush speed
-pub fn validHull(hull: chassis.Hull) bool {
+pub fn validHull(hull: hull_model.Hull) bool {
     var corners: usize = 0;
     for (hull.pieces) |piece| {
         if (piece.len == 0) return false;

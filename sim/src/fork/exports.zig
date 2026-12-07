@@ -1,6 +1,6 @@
 // the fork parts in the C ABI: not game correct (fork/)
-const contact = @import("../world/contact.zig");
-const solver = @import("../world/solver.zig");
+const contact = @import("world").contact;
+const solver = @import("world").solver;
 const sim_model = @import("../sim.zig");
 const Sim = sim_model.Sim;
 

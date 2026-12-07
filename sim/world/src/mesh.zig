@@ -1,13 +1,12 @@
+// A triangle soup binned on an xy grid: the world's level, and under a game's track (sim/src/shared/track.zig)
 const std = @import("std");
 const vec = @import("vec.zig");
-const Material = @import("../material.zig").Material;
 
 const V3 = vec.V3;
 const splat = vec.splat;
 const dot = vec.dot;
 const cross = vec.cross;
 
-pub const Hit = struct { fraction: f32, normal: V3, material: *const Material }; // t along from -> to
 pub const FaceHit = struct { fraction: f32, triangle: u32 }; // t along from -> to
 
 // an edge of a triangle, corners i to i + 1: a seam where a neighbour face meets it flat or hollow, so nothing is
@@ -17,7 +16,7 @@ pub const Edge = enum { outer, seam };
 pub const Triangle = struct {
     corners: [3]V3,
     normal: V3,
-    material: u16, // into Mesh.materials
+    material: u16, // into what the mesh's owner keeps beside it: the world's surfaces, a track's materials
     chunk: u16 = 0, // the track.jpk chunk; the chassis contact keeps one contact per chunk
     edges: [3]Edge = @splat(.outer), // marked by Mesh.init
 
@@ -82,21 +81,18 @@ const pad = 1e-3; // m, the hit test reaches a little past the edges
 const Cell = [2]i32; // x, y
 const Range = struct { start: u32, end: u32 };
 
-// a triangle soup with its surfaces, binned on an xy grid
 pub const Mesh = struct {
     arena: std.heap.ArenaAllocator,
     triangles: []Triangle,
-    materials: []Material, // by material index, as the car's step reads them (sim.zig Sim.fitLevel)
     cells: std.AutoHashMapUnmanaged(Cell, Range) = .empty,
     references: []u32 = &.{}, // triangle indices, grouped by cell
     lowest: ?f32 = null, // the lowest corner's height; none without triangles
 
-    pub fn init(allocator: std.mem.Allocator, triangles: []const Triangle, materials: []const Material) !Mesh {
-        var mesh: Mesh = .{ .arena = .init(allocator), .triangles = &.{}, .materials = &.{} };
+    pub fn init(allocator: std.mem.Allocator, triangles: []const Triangle) !Mesh {
+        var mesh: Mesh = .{ .arena = .init(allocator), .triangles = &.{} };
         errdefer mesh.arena.deinit();
         const arena_allocator = mesh.arena.allocator();
         mesh.triangles = try arena_allocator.dupe(Triangle, triangles);
-        mesh.materials = try arena_allocator.dupe(Material, materials);
         for (mesh.triangles) |triangle| for (triangle.corners) |corner| {
             mesh.lowest = if (mesh.lowest) |lowest| @min(lowest, corner[2]) else corner[2];
         };
@@ -141,14 +137,7 @@ pub const Mesh = struct {
         return mesh.references[range.start..range.end];
     }
 
-    // 0x7e9340 without the quadtree: the nearest hit over the whole ray; the lower triangle index wins a tie
-    pub fn raycast(mesh: Mesh, from: V3, to: V3) ?Hit {
-        const chosen = mesh.nearestFace(from, to) orelse return null;
-        const triangle = mesh.triangles[chosen.triangle];
-        return .{ .fraction = chosen.fraction, .normal = triangle.normal, .material = &mesh.materials[triangle.material] };
-    }
-
-    // raycast's search, by triangle: for a level whose materials are not the wheels' (Level.tyres own)
+    // 0x7e9340 without the quadtree: the nearest face over the whole ray; the lower triangle index wins a tie
     pub fn nearestFace(mesh: Mesh, from: V3, to: V3) ?FaceHit {
         return mesh.nearest(from, to, .both);
     }
@@ -187,16 +176,6 @@ pub const Mesh = struct {
         };
         std.mem.sort(u32, out[0..count], {}, std.sort.asc(u32));
         return out[0..count];
-    }
-
-    // a flat 100 m TSD* square around the origin, for tests
-    pub fn testQuad(allocator: std.mem.Allocator) !Mesh {
-        const materials = [_]Material{@import("ground.zig").plain};
-        const quad = [2]Triangle{
-            .fromCorners(.{ .{ -50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, 50, 0 } }, 0),
-            .fromCorners(.{ .{ 50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, -50, 0 } }, 0),
-        };
-        return init(allocator, &quad, &materials);
     }
 };
 

@@ -5,7 +5,7 @@ const rollback = @import("rollback");
 const data = @import("data");
 
 const sim = rollback.sim;
-const mesh = rollback.mesh;
+const track_model = rollback.track;
 const dt = sim.d3_dt;
 const expect = std.testing.expect;
 const allocator = std.testing.allocator;
@@ -25,14 +25,14 @@ var files: std.heap.ArenaAllocator = .init(std.heap.page_allocator); // parsed t
 
 // flat tarmac, a wall across the way ahead
 fn onLevel(car: *sim.Sim) !void {
-    const Triangle = mesh.Triangle;
+    const Triangle = track_model.Triangle;
     const triangles = [4]Triangle{
         .fromCorners(.{ .{ -50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, 50, 0 } }, 0),
         .fromCorners(.{ .{ 50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, -50, 0 } }, 0),
         .fromCorners(.{ .{ -50, -wall_ahead, 0 }, .{ -50, -wall_ahead, 5 }, .{ 50, -wall_ahead, 0 } }, 0),
         .fromCorners(.{ .{ 50, -wall_ahead, 0 }, .{ -50, -wall_ahead, 5 }, .{ 50, -wall_ahead, 5 } }, 0),
     };
-    try car.setTrack(try mesh.Mesh.init(sim.allocator, &triangles, &.{try tarmac()}));
+    try car.setTrack(try track_model.Track.init(sim.allocator, &triangles, &.{try tarmac()}));
 }
 
 fn tarmac() !rollback.material.Material {

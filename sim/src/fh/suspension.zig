@@ -2,8 +2,8 @@
 // and the wheel kept on the ground. FH2 CalcWheelNormalForceTorque 0x82e29a90, AddSwayBarForceToWheels
 // 0x82e29e90, KeepSingleTireOnCurrentSurface 0x82e28550, ClampSuspensionTravel 0x82e1e368.
 const std = @import("std");
-const vec = @import("../shared/vec.zig");
-const body_model = @import("../shared/body.zig");
+const vec = @import("world").vec;
+const body_model = @import("world").body;
 
 const V3 = vec.V3;
 const splat = vec.splat;

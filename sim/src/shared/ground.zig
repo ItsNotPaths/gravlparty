@@ -1,7 +1,7 @@
 const std = @import("std");
-const vec = @import("vec.zig");
+const vec = @import("world").vec;
 const bumps = @import("bumps.zig");
-const Mesh = @import("mesh.zig").Mesh;
+const Track = @import("track.zig").Track;
 
 const material_model = @import("../material.zig");
 const Material = material_model.Material;
@@ -17,7 +17,7 @@ pub const flat: [4]Plane = @splat(Plane{});
 
 pub const Ground = union(enum) {
     planes: Planes,
-    track: *const Mesh,
+    track: *const Track,
 
     pub fn cast(ground: Ground, wheel: usize, from: V3, to: V3) ?Hit {
         return switch (ground) {
@@ -33,7 +33,7 @@ pub const Planes = struct { each: [4]Plane = flat, material: *const Material = &
 // no effects at all: no bumps, no slowdown, every optional field null
 pub const plain: Material = .{ .name = material_model.named("gen", "PLAN".*), .depth = 0, .bumps = material_model.smooth(.by_time), .slowdown = .{} };
 
-pub const Hit = @import("mesh.zig").Hit;
+pub const Hit = @import("track.zig").Hit;
 
 pub const Probe = struct { // wheel i in the predicted pose
     mount: V3,

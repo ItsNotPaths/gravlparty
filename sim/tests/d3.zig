@@ -62,7 +62,7 @@ test "full throttle in 1st drives forward" {
 
 test "the car rests on a mesh and reports its surface" {
     var state = try sim.Sim.withMadeUpCar();
-    try state.setTrack(try d3.mesh.Mesh.testQuad(allocator));
+    try state.setTrack(try d3.track.Track.testQuad(allocator));
     defer state.deinit();
     const flat = (try settled()).seats[0].?.game.d3.body.position[2];
     for (0..100) |_| try expect(stepAlone(&state, .{}, sim.d3_dt));
@@ -123,7 +123,7 @@ test "full throttle gives the curve's power over the speed; a closed throttle br
 }
 
 test "the hull pushes a sunk car out and stops its fall" {
-    var track = try d3.mesh.Mesh.testQuad(allocator);
+    var track = try d3.track.Track.testQuad(allocator);
     defer track.deinit();
     var state: d3.body.State = .{ .position = .{ 0, 0, -0.05 }, .axes = .{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } }, .velocity = .{ 2, 0, -3 }, .angular_velocity = @splat(0) };
     d3.chassis.step(hatch.rigid(), hatch.hull.?, &state, &track, 0.04);
@@ -134,7 +134,7 @@ test "the hull pushes a sunk car out and stops its fall" {
 
 test "the world pushes a car sunk in the track out and stops its fall" {
     var world: d3.level.Level = .{};
-    try world.setTrack(try d3.mesh.Mesh.testQuad(allocator));
+    try world.setTrack(try d3.track.Track.testQuad(allocator));
     defer world.deinit();
     var state: d3.body.State = .{ .position = .{ 0, 0, -0.05 }, .axes = .{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } }, .velocity = .{ 2, 0, -3 }, .angular_velocity = @splat(0) };
     world.collide(hatch.rigid(), hatch.hull.?, &state, 0.04);
@@ -209,11 +209,11 @@ fn coastInto(materials: []const d3.material.Material, posts: []const [2]f32, wid
 }
 
 // made-up tarmac with square posts of a width, 15 m tall, at xy: 12 triangles each, like a level's tree trunk
-fn groundAndPosts(materials: []const d3.material.Material, positions: []const [2]f32, width: f32) !d3.mesh.Mesh {
+fn groundAndPosts(materials: []const d3.material.Material, positions: []const [2]f32, width: f32) !d3.track.Track {
     const road: u16 = @intCast(d3.material.find(materials, "TSD*".*).?);
     const post: u16 = @intCast(d3.material.find(materials, "DEFA".*).?);
     const faces = [6][4]u8{ .{ 0, 1, 5, 4 }, .{ 2, 6, 7, 3 }, .{ 0, 4, 6, 2 }, .{ 1, 3, 7, 5 }, .{ 0, 2, 3, 1 }, .{ 4, 5, 7, 6 } }; // outward: -y, +y, -x, +x, -z, +z
-    var triangles: [4 * 12 + 2]d3.mesh.Triangle = undefined;
+    var triangles: [4 * 12 + 2]d3.track.Triangle = undefined;
     var count: usize = 0;
     for (positions) |position| {
         const lower: V3 = .{ position[0] - width / 2, position[1] - width / 2, 0 };
@@ -228,7 +228,7 @@ fn groundAndPosts(materials: []const d3.material.Material, positions: []const [2
     }
     triangles[count] = .fromCorners(.{ .{ -50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, 50, 0 } }, road);
     triangles[count + 1] = .fromCorners(.{ .{ 50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, -50, 0 } }, road);
-    return d3.mesh.Mesh.init(allocator, triangles[0 .. count + 2], materials);
+    return d3.track.Track.init(allocator, triangles[0 .. count + 2], materials);
 }
 
 const fit: d3.longitudinal.Fit = .{ .idle_rate = 110, .efficiency = 0.9, .drag = 0.8, .rolling = 300, .friction_torque = 30, .friction_per_rate = 0.1, .brake_torque = 4900 };
@@ -296,7 +296,7 @@ fn oneTriangle() [52 + 4 + 24 + 4]u8 {
     return chunk;
 }
 
-fn loadTrack(bytes: []const u8) !d3.mesh.Mesh {
+fn loadTrack(bytes: []const u8) !d3.track.Track {
     const materials = try d3.zon.parse([]d3.material.Material, allocator, files.allocator(), data.materials);
     return d3.jpk.load(allocator, bytes, materials, .d3);
 }
@@ -306,8 +306,8 @@ test "a track file: one triangle, its corners, its face up and its material" {
     const chunk = oneTriangle();
     var track = try loadTrack(jpakOf(&buffer, &chunk));
     defer track.deinit();
-    try expect(track.triangles.len == 1);
-    const triangle = track.triangles[0];
+    try expect(track.mesh.triangles.len == 1);
+    const triangle = track.mesh.triangles[0];
     try expectApproxEqAbs(-8, triangle.corners[1][1], 1e-6); // the file's z, forward: -y
     try expectApproxEqAbs(1, triangle.normal[2], 1e-6);
     try std.testing.expectEqualSlices(u8, "TSD*", &track.materials[triangle.material].code());
@@ -398,36 +398,36 @@ test "off-centre impulse spins by the matching inertia" {
 
 // a quad's first triangle, corners (0,0,0) (1,0,0) (0,1,0), with a second on its edge (1,0,0)-(0,1,0) whose far corner
 // sits at far: the marks of that shared edge on each
-fn seamMarks(far: V3) ![2]d3.mesh.Edge {
-    const Triangle = d3.mesh.Triangle;
+fn seamMarks(far: V3) ![2]d3.track.Edge {
+    const Triangle = d3.track.Triangle;
     const triangles = [2]Triangle{
         .fromCorners(.{ .{ 0, 0, 0 }, .{ 1, 0, 0 }, .{ 0, 1, 0 } }, 0),
         .fromCorners(.{ .{ 0, 1, 0 }, .{ 1, 0, 0 }, far }, 0), // the shared corners the other way round
     };
-    var mesh = try d3.mesh.Mesh.init(allocator, &triangles, &.{});
-    defer mesh.deinit();
-    try expect(mesh.triangles[0].edges[0] == .outer and mesh.triangles[0].edges[2] == .outer);
-    return .{ mesh.triangles[0].edges[1], mesh.triangles[1].edges[0] };
+    var track = try d3.track.Track.init(allocator, &triangles, &.{});
+    defer track.deinit();
+    try expect(track.mesh.triangles[0].edges[0] == .outer and track.mesh.triangles[0].edges[2] == .outer);
+    return .{ track.mesh.triangles[0].edges[1], track.mesh.triangles[1].edges[0] };
 }
 
 test "an edge two faces share flat or hollow is a seam; a ridge, a lone edge and a face with no area are not" {
-    try std.testing.expectEqual([2]d3.mesh.Edge{ .seam, .seam }, try seamMarks(.{ 1, 1, 0 })); // flat
-    try std.testing.expectEqual([2]d3.mesh.Edge{ .seam, .seam }, try seamMarks(.{ 1, 1, 0.5 })); // hollow
-    try std.testing.expectEqual([2]d3.mesh.Edge{ .outer, .outer }, try seamMarks(.{ 1, 1, -0.5 })); // ridge
-    try std.testing.expectEqual([2]d3.mesh.Edge{ .seam, .seam }, try seamMarks(.{ 1, 1, -1e-4 })); // within the slope: flat
+    try std.testing.expectEqual([2]d3.track.Edge{ .seam, .seam }, try seamMarks(.{ 1, 1, 0 })); // flat
+    try std.testing.expectEqual([2]d3.track.Edge{ .seam, .seam }, try seamMarks(.{ 1, 1, 0.5 })); // hollow
+    try std.testing.expectEqual([2]d3.track.Edge{ .outer, .outer }, try seamMarks(.{ 1, 1, -0.5 })); // ridge
+    try std.testing.expectEqual([2]d3.track.Edge{ .seam, .seam }, try seamMarks(.{ 1, 1, -1e-4 })); // within the slope: flat
     const no_area = try seamMarks(.{ 0.5, 0.5, 0 }); // the far corner on the edge: no normal
     try expect(no_area[1] == .outer);
 }
 
 test "a ray straight down onto the quad, each face once" {
-    var mesh = try d3.mesh.Mesh.testQuad(allocator);
-    defer mesh.deinit();
-    const hit = mesh.raycast(.{ 0.2, -0.2, 1 }, .{ 0.2, -0.2, -3 }).?;
+    var track = try d3.track.Track.testQuad(allocator);
+    defer track.deinit();
+    const hit = track.raycast(.{ 0.2, -0.2, 1 }, .{ 0.2, -0.2, -3 }).?;
     try expectApproxEqAbs(0.25, hit.fraction, 1e-7);
     try expectApproxEqAbs(1, hit.normal[2], 1e-6);
-    try expect(mesh.raycast(.{ 60, 0, 1 }, .{ 60, 0, -3 }) == null);
+    try expect(track.raycast(.{ 60, 0, 1 }, .{ 60, 0, -3 }) == null);
     var buffer: [8]u32 = undefined;
-    try std.testing.expectEqual(2, mesh.faces(.{ -60, -60, -1 }, .{ 60, 60, 1 }, &buffer).len);
+    try std.testing.expectEqual(2, track.mesh.faces(.{ -60, -60, -1 }, .{ 60, 60, 1 }, &buffer).len);
 }
 
 test "game trig and pow near the libm values" {

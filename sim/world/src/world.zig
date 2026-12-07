@@ -6,19 +6,19 @@
 // sleep where they lie, as statics, until a contact wakes one into a slot; the sleep rule hands the slot back. A loose
 // prop is a loose body's kind: asleep it is nothing to a solid body, and it wakes into a loose place.
 const std = @import("std");
-const sim_model = @import("../sim.zig");
-const body_model = @import("../shared/body.zig");
-const pack = @import("../shared/pack.zig");
+const abi = @import("abi.zig");
+const body_model = @import("body.zig");
+const pack = @import("pack.zig");
 const Level = @import("level.zig").Level;
-const mesh_model = @import("../shared/mesh.zig");
-const chassis = @import("../shared/chassis.zig");
-const vec = @import("../shared/vec.zig");
+const mesh_model = @import("mesh.zig");
+const hull_model = @import("hull.zig");
+const vec = @import("vec.zig");
 const V3 = vec.V3;
 const contact = @import("contact.zig");
 const cast_model = @import("cast.zig");
 const solver = @import("solver.zig");
 
-const allocator = sim_model.allocator;
+const allocator = abi.allocator;
 
 pub const max_slot_count = 256; // cars and solid bodies; each world takes its own count, as 8 for a Sim's seats, 64 for RBR
 pub const max_loose = 16;
@@ -67,7 +67,7 @@ pub const PropHit = extern struct { slot: u32, prop: u32, impulse: f32, speed: f
 pub const FreeBody = struct {
     mass: f32,
     inertia: V3, // body frame diagonal, kg m^2
-    hull: chassis.Hull,
+    hull: hull_model.Hull,
 
     pub fn rigid(free_body: FreeBody) body_model.Body {
         return .{ .mass = free_body.mass, .inertia = free_body.inertia };
@@ -181,7 +181,6 @@ fn collideAll(world_level: *Level, meets: contact.Meets, bodies: []const contact
     count += contact.collide(bodies[0..level], meets, found[count..], dt).len;
     return found[0..count];
 }
-
 
 pub const World = struct {
     memory: std.heap.ArenaAllocator, // the slots and the room, sized once

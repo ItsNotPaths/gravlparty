@@ -63,7 +63,7 @@ fn coupe() !dr1.Car {
 
 test "the hull pushes a car sunk into the ground out, and stops its fall" {
     const car = try coupe();
-    var track = try dr1.mesh.Mesh.testQuad(allocator);
+    var track = try dr1.track.Track.testQuad(allocator);
     defer track.deinit();
     var pose: dr1.body.WorldPose = .{ .rows = .{ .{ 1, 0, 0, 0 }, .{ 0, 1, 0, 0 }, .{ 0, 0, 1, 0 }, .{ 0, 0, 0.1, 1 } }, .velocity = .{ 0, 0, -3, 0 }, .angular_velocity = @splat(0) };
     dr1.world.collide(car.rigid(), car.hull.?, &pose, &track, 1.0 / 60.0);
@@ -74,14 +74,14 @@ test "the hull pushes a car sunk into the ground out, and stops its fall" {
 // the coupe at rest on 100 m of made-up tarmac, through the sim as sim_load_dr1_car puts it
 fn onTarmac(car: dr1.Car) !dr1.sim.Sim {
     const all = try dr1.zon.parse([]dr1.material.Material, allocator, files.allocator(), data.materials);
-    const quad = [2]dr1.mesh.Triangle{
+    const quad = [2]dr1.track.Triangle{
         .fromCorners(.{ .{ -50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, 50, 0 } }, 0),
         .fromCorners(.{ .{ 50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, -50, 0 } }, 0),
     };
     var sim: dr1.sim.Sim = try .init();
     const pose = [4][4]f32{ .{ 1, 0, 0, 0 }, .{ 0, 1, 0, 0 }, .{ 0, 0, 1, 0 }, .{ 0, 40, 0.45, 1 } };
     sim.sit(0, .{ .car = car, .game = .{ .dr1 = .{ .state = dr1.spec.init(car, pose, dr1.spec.seaLevelRaw(0), dr1.spec.undamaged) } } });
-    try sim.setTrack(try dr1.mesh.Mesh.init(dr1.sim.allocator, &quad, all[dr1.material.find(all, "TSD*".*).?..][0..1]));
+    try sim.setTrack(try dr1.track.Track.init(dr1.sim.allocator, &quad, all[dr1.material.find(all, "TSD*".*).?..][0..1]));
     return sim;
 }
 

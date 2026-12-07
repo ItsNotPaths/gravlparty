@@ -1,8 +1,8 @@
 // The nearest face along a segment: of the level's triangles, or of a body's convex pieces (ws.md, workstream W). The
 // wheels' ground: one path for the ground and for a heavy car's roof
 const std = @import("std");
-const vec = @import("../shared/vec.zig");
-const gjk = @import("../shared/gjk.zig");
+const vec = @import("vec.zig");
+const gjk = @import("gjk.zig");
 const contact = @import("contact.zig");
 const V3 = vec.V3;
 const splat = vec.splat;
