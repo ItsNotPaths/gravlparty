@@ -2,6 +2,7 @@
 // (coupe.zon, DR1): a car runs its own Sim's bits until it meets another, a restored Sim runs the same bits.
 const std = @import("std");
 const root = @import("world");
+const data = @import("data");
 const common = @import("world_common.zig");
 
 const sim = root.sim;
@@ -10,13 +11,23 @@ const pack = root.pack;
 const expect = std.testing.expect;
 const dt = common.dt;
 const steps = common.steps;
-const level = common.level;
 const poses = common.poses;
 const taken = common.taken;
 
 const hatch_path = "data/cars/hatch.zon";
 const coupe_path = "data/cars/coupe.zon";
 const materials_path = "data/materials/generic.zon";
+var files: std.heap.ArenaAllocator = .init(std.heap.page_allocator); // parsed test data, kept until exit
+
+// flat tarmac, a wall across the way ahead, 30 m along -y, facing +y
+fn level() !root.mesh.Mesh {
+    return tarmac(&(common.ground_triangles ++ common.wall_triangles));
+}
+
+fn tarmac(triangles: []const root.mesh.Triangle) !root.mesh.Mesh {
+    const materials = try root.zon.parse([]root.material.Material, std.testing.allocator, files.allocator(), data.materials);
+    return root.mesh.Mesh.init(sim.allocator, triangles, materials[root.material.find(materials, "TSD*".*).?..][0..1]);
+}
 
 fn input(step: usize, car: usize) sim.Input {
     return .{ .throttle = 1, .gear = 1 + @as(i32, @intCast(step / 60)), .steer = if (car == 0) 0.1 * @sin(@as(f32, @floatFromInt(step)) / 9) else 0 };
@@ -259,7 +270,7 @@ fn driveInto(into: Into) !Drive {
     defer alone.deinit();
     try alone.setTrack(try switch (into) {
         .wall => level(),
-        .box => common.tarmac(&common.ground_triangles),
+        .box => tarmac(&common.ground_triangles),
     });
     try expect(sim.sim_load_d3_car(&alone, 0, hatch_path, materials_path, &poses[0]));
     const slab_corners = [8][3]f32{ .{ -50, -0.5, -2.5 }, .{ 50, -0.5, -2.5 }, .{ -50, 0.5, -2.5 }, .{ 50, 0.5, -2.5 }, .{ -50, -0.5, 2.5 }, .{ 50, -0.5, 2.5 }, .{ -50, 0.5, 2.5 }, .{ 50, 0.5, 2.5 } };

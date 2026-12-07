@@ -12,8 +12,9 @@ const max_slots = common.max_slots;
 const max_snapshot_size = common.max_snapshot_size;
 const dt = common.dt;
 const steps = common.steps;
-const level = common.level;
-const tarmac = common.tarmac;
+// the ground and the wall, every triangle meeting a hull as the D3 track does
+const level_triangles = common.ground_triangles ++ common.wall_triangles;
+const level_surfaces = [1]root.contact.Surface{root.contact.track_surface};
 const poses = common.poses;
 const taken = common.taken;
 const boxAt = common.boxAt;
@@ -87,7 +88,7 @@ fn stepHatchesNumbered(world: *World, _: usize) void {
 
 // two hatches head on at 3 m/s each, in the slots taken
 fn twoHatches(world: *World) !void {
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     for (taken, poses) |slot, pose| try addHatch(world, slot, pose, 3);
 }
 
@@ -125,7 +126,7 @@ test "a world of 64 slots, as RBR's: 64 bodies dropped in a row all rest on the 
     defer exports.world_destroy(world);
     var count: u32 = undefined;
     try expect(exports.world_slots(world, &count) and count == 64);
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     for (0..64) |slot| try expect(exports.world_add_body(world, @intCast(slot), &box, &boxAt(@as(f32, @floatFromInt(slot % 8)) * 2 - 7, @as(f32, @floatFromInt(slot / 8)) * 2 - 7, 1)));
     for (0..60) |_| try expect(exports.world_step(world, dt));
     var size: u32 = undefined;
@@ -249,7 +250,7 @@ fn expectRestsAt(state: sim.State, height: f32) !void {
 test "a free body dropped on the track comes to rest on it, and a loose one slid into another pushes it" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     try expect(exports.world_add_body(&world, 2, &box, &boxAt(0, 0, 1)));
     try expect(exports.world_add_loose_body(&world, 0, &box, &boxAt(3, 0, 1)));
     try expect(exports.world_add_loose_body(&world, 1, &box, &boxAt(-6, 0, box_rest)));
@@ -275,7 +276,7 @@ test "a free body dropped on the track comes to rest on it, and a loose one slid
 test "a body dropped on the track: a level hit names its slot, under it, pushing up" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     try expect(exports.world_add_body(&world, 2, &box, &boxAt(1, -3, 1)));
     var landed = false;
     for (0..40) |_| {
@@ -296,7 +297,7 @@ test "a body dropped on the track: a level hit names its slot, under it, pushing
 test "a free body dropped on another rests on it: solid on solid, loose on solid, loose on loose" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     const stacked = box_rest + 0.4; // two halves of a core, two margins
     try expect(exports.world_add_body(&world, 0, &box, &boxAt(0, 0, box_rest)));
     try expect(exports.world_add_body(&world, 1, &box, &boxAt(0, 0, stacked + 0.3)));
@@ -326,7 +327,7 @@ test "a free body dropped on another rests on it: solid on solid, loose on solid
 // a hatch in slot 0 coasts ahead (-y) at 6 m/s into a box 6 m on; the other world has no box
 fn intoBox(with_box: *World, without: *World, add: *const fn (*World) bool) !void {
     for ([2]*World{ with_box, without }) |world| {
-        try world.level.setTrack(try level());
+        try world.setTriangles(&level_triangles, &level_surfaces);
         try addHatch(world, 0, poses[0], 6);
     }
     try expect(add(with_box));
@@ -482,7 +483,7 @@ fn flyInto(into: Into, start: Start) !Flight {
     const forward = @Vector(3, f32){ @sin(turn), -@cos(turn), 0 };
     const travel = if (start.along) forward else @Vector(3, f32){ 0, -1, 0 };
     var car_state: root.body.State = .{ .position = .{ 0.3, -24, 2 }, .axes = .{ .{ @cos(turn), @sin(turn), 0 }, .{ -@sin(turn), @cos(turn), 0 }, .{ 0, 0, 1 } }, .velocity = travel * @as(@Vector(3, f32), @splat(start.speed)), .angular_velocity = @splat(0) };
-    var wall = try tarmac(&common.wall_triangles);
+    var wall = try root.mesh.Mesh.init(sim.allocator, &common.wall_triangles, &.{});
     defer wall.deinit();
     var level_pose = root.contact.still;
     const slab = [8]@Vector(3, f32){ .{ -50, -0.5, -2.5 }, .{ 50, -0.5, -2.5 }, .{ -50, 0.5, -2.5 }, .{ 50, 0.5, -2.5 }, .{ -50, -0.5, 2.5 }, .{ 50, -0.5, 2.5 }, .{ -50, 0.5, 2.5 }, .{ 50, 0.5, 2.5 } };
@@ -591,7 +592,7 @@ fn propSlot(world: *const World, index: u32) ?u32 {
 
 // the hatch from poses[0] coasting along -y at 12 m/s, with props on the ground ahead
 fn coastAtProps(world: *World, models: []const exports.PropModel, placements: []const exports.PropPlacement) !void {
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     try addHatch(world, 0, poses[0], 12);
     try expect(exports.world_set_props(world, models.ptr, @intCast(models.len), placements.ptr, @intCast(placements.len)));
 }
@@ -654,7 +655,7 @@ test "with no slot open a prop stays asleep, a static the car stops at, and the 
 test "a woken prop settles and sleeps again where it lies, handing its slot back" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     try expect(exports.world_set_props(&world, &[_]exports.PropModel{propModel(25)}, 1, &[_]exports.PropPlacement{placeAt(0, 0, -2.5, post_rest)}, 1));
     var sliding = boxAt(0, 0, box_rest);
     sliding.velocity[1] = -6;
@@ -677,7 +678,7 @@ const part_rule: exports.SettleRule = .{ .settle = @backingInt(exports.Settle.af
 test "a settling body comes to rest and sleeps in its slot; one knocked into it wakes it and moves it" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     try expect(exports.world_add_settling_body(&world, 2, &box, &boxAt(0, 0, 1), &part_rule));
     for (0..300) |_| world.step(dt);
     try expect(world.slots[2].free.rest.asleep);
@@ -706,7 +707,7 @@ test "a settling body comes to rest and sleeps in its slot; one knocked into it 
 test "a rollback crosses a solid body's sleep, the same bits" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     try expect(exports.world_add_settling_body(&world, 2, &box, &boxAt(0, 0, 1), &part_rule));
     var before_buffer: [max_snapshot_size]u8 = undefined;
     const before = saveWorld(&world, &before_buffer);
@@ -728,7 +729,7 @@ test "a rollback crosses a solid body's sleep, the same bits" {
 test "a rollback crosses a held prop's release both ways, the same bits" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     const held = [1]exports.PropModel{propModel(25)};
     var first: u32 = undefined;
     try expect(exports.world_add_held_props(&world, &held, 1, &first));
@@ -784,7 +785,7 @@ test "a held prop is outside the world and takes no slot; the level's props keep
 test "the C ABI releases only a held prop, at a pose a step can take, into an open slot" {
     var world = try World.init(1);
     defer world.deinit();
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     var loose = propModel(25);
     loose.loose = true;
     var first: u32 = undefined;
@@ -837,7 +838,7 @@ test "a prop shoved into another wakes it" {
 test "a loose body rests on a sleeping prop and never wakes it" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     try expect(exports.world_set_props(&world, &[_]exports.PropModel{propModel(25)}, 1, &[_]exports.PropPlacement{placeAt(0, 0, 0, post_rest)}, 1));
     try expect(exports.world_add_loose_body(&world, 0, &box, &boxAt(0, 0, 1.6)));
     for (0..100) |_| {
@@ -852,7 +853,7 @@ test "a loose body rests on a sleeping prop and never wakes it" {
 
 // a box slid into a post: the post wakes by step 15, is shoved and sleeps again, moved, by step 150
 fn knockedPost(world: *World) !void {
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     try expect(exports.world_set_props(world, &[_]exports.PropModel{propModel(25)}, 1, &[_]exports.PropPlacement{placeAt(0, 0, -2.5, post_rest)}, 1));
     var sliding = boxAt(0, 0, box_rest);
     sliding.velocity[1] = -6;
@@ -907,7 +908,7 @@ test "a rollback crosses a wake and a sleep: from before the prop woke and from 
 test "a prop knocked off the level falls, is lost and hands its slot back; a rollback crosses the loss" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     // beyond the wall, the post on the ground's far edge
     try expect(exports.world_set_props(&world, &[_]exports.PropModel{propModel(25)}, 1, &[_]exports.PropPlacement{placeAt(0, 0, -49.6, post_rest)}, 1));
     var sliding = boxAt(0, -46, box_rest);
@@ -985,7 +986,7 @@ test "a loose prop is nothing to a car: the car shoves it off, the car and the s
 test "a woken loose prop sleeps again where it stopped, handing its place back" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     try expect(exports.world_set_props(&world, &[_]exports.PropModel{looseModel()}, 1, &[_]exports.PropPlacement{placeAt(0, 0, -2.5, post_rest)}, 1));
     var sliding = boxAt(0, 0, box_rest);
     sliding.velocity[1] = -6;
@@ -1007,7 +1008,7 @@ test "a loose prop is never ground, not even one made to be" {
     defer world.deinit();
     var model = looseModel();
     model.ground = true;
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     try expect(exports.world_set_props(&world, &[_]exports.PropModel{model}, 1, &[_]exports.PropPlacement{placeAt(0, 0, -2.5, post_rest)}, 1));
     try expect((try castDown(&world, 0, -2.5)).on == @backingInt(exports.CastOn.level));
 }
@@ -1015,7 +1016,7 @@ test "a loose prop is never ground, not even one made to be" {
 test "a restore refuses a prop past the props or named twice, a car's slot as a prop's, and changes nothing" {
     var world = try World.init(4);
     defer world.deinit();
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     const placements = [_]exports.PropPlacement{ placeAt(0, 0, -20, post_rest), placeAt(0, 4, -20, post_rest), placeAt(0, 8, -20, post_rest) };
     try expect(exports.world_set_props(&world, &[_]exports.PropModel{propModel(25)}, 1, &placements, placements.len));
     try expect(exports.world_add_body(&world, 0, &box, &boxAt(0, 0, box_rest)));
@@ -1092,7 +1093,7 @@ test "the C ABI refuses props it cannot step and a prop's slot to remove" {
     try expect(!exports.world_get_prop_state(&world, 1, &state));
     var index: u32 = undefined;
     try expect(!exports.world_slot_prop(&world, 0, &index)); // open
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     try expect(exports.world_add_body(&world, 0, &box, &boxAt(0, 0, 1.6))); // dropped on it: its weight keeps it awake
     for (0..30) |_| world.step(dt);
     const slot = propSlot(&world, 0) orelse return error.TestUnexpectedResult;
@@ -1113,7 +1114,6 @@ test "a level handed over as triangles holds bodies up, each surface with its ow
     const surfaces = [_]exports.LevelSurface{ .{ .friction = 0.1, .softness = std.math.inf(f32) }, .{ .friction = 1.0, .softness = std.math.inf(f32) } };
     const triangles = strips(1);
     try expect(exports.world_set_triangles(&world, &triangles, triangles.len, &surfaces, surfaces.len));
-    try expect(world.level.tyres == .own);
     for ([_]f32{ -10, 10 }, 0..) |x, slot| {
         var sliding = boxAt(x, 0, box_rest);
         sliding.velocity[1] = -5;
@@ -1157,7 +1157,7 @@ test "the C ABI refuses triangles it cannot file and changes nothing" {
     for ([_]exports.LevelSurface{ .{ .friction = -0.1, .softness = 1 }, .{ .friction = std.math.inf(f32), .softness = 1 }, .{ .friction = 0.5, .softness = 0 }, .{ .friction = 0.5, .softness = std.math.nan(f32) } }) |bad| {
         try expect(!exports.world_set_triangles(&world, &good, good.len, &.{bad}, 1));
     }
-    try expect(world.level.track == null); // nothing changed
+    try expect(world.level.mesh == null); // nothing changed
 }
 
 fn castDown(world: *World, x: f32, y: f32) !exports.WorldCast {
@@ -1215,7 +1215,7 @@ test "casts go through a prop that is no ground, asleep and awake, and find one 
         defer world.deinit();
         var model = propModel(25);
         model.ground = ground;
-        try world.level.setTrack(try level());
+        try world.setTriangles(&level_triangles, &level_surfaces);
         try expect(exports.world_set_props(&world, &[_]exports.PropModel{model}, 1, &[_]exports.PropPlacement{placeAt(0, 0, -2.5, post_rest)}, 1));
         const asleep = try castDown(&world, 0, -2.5);
         try expect(asleep.on == @backingInt(if (ground) exports.CastOn.prop else exports.CastOn.level));
@@ -1361,7 +1361,7 @@ fn setHosted(world: *World, slot: u32, body: root.body.State) !void {
 test "a hosted car moves only as its host moves it, and the world holds it on the track" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     try expect(exports.world_add_hosted_car(&world, 0, &box, &boxAt(0, 0, 1)));
     const before = sim.toAbi(try hostedBody(&world, 0)); // the C form: the vectors' padding is no state
     world.step(dt); // in the air: nothing to solve, nothing moves it
@@ -1375,7 +1375,7 @@ test "a hosted car moves only as its host moves it, and the world holds it on th
 
 // a hosted car in slot 0 held at 3 m/s along -y into a body in slot 1, 3 m on, of kind
 fn hostedInto(world: *World, kind: enum { solid, hosted }) !void {
-    try world.level.setTrack(try level());
+    try world.setTriangles(&level_triangles, &level_surfaces);
     try expect(exports.world_add_hosted_car(world, 0, &box, &boxAt(0, 0, box_rest)));
     try expect(switch (kind) {
         .solid => exports.world_add_body(world, 1, &box, &boxAt(0, -3, box_rest)),

@@ -1,7 +1,6 @@
-// What tests/world.zig and tests/seats.zig share: the tarmac level, the poses, the restore check
+// What tests/world.zig and tests/seats.zig share: the level's triangles, the poses, the restore check
 const std = @import("std");
 const root = @import("world");
-const data = @import("data");
 
 const sim = root.sim;
 const exports = root.exports;
@@ -13,13 +12,8 @@ pub const max_slots = 16; // the tests' worlds
 pub const max_snapshot_size = max_slots * root.world.max_slot_size;
 pub const dt = sim.d3_dt;
 pub const steps = 150;
-var files: std.heap.ArenaAllocator = .init(std.heap.page_allocator); // parsed test data, kept until exit
 
-// flat tarmac, a wall across the way ahead, 30 m along -y, facing +y
-pub fn level() !mesh.Mesh {
-    return tarmac(&(ground_triangles ++ wall_triangles));
-}
-
+// flat ground and a wall across the way ahead, 30 m along -y, facing +y
 pub const ground_triangles = [2]mesh.Triangle{
     .fromCorners(.{ .{ -50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, 50, 0 } }, 0),
     .fromCorners(.{ .{ 50, 50, 0 }, .{ -50, -50, 0 }, .{ 50, -50, 0 } }, 0),
@@ -29,17 +23,6 @@ pub const wall_triangles = [2]mesh.Triangle{
     .fromCorners(.{ .{ -50, -30, 0 }, .{ -50, -30, 5 }, .{ 50, -30, 0 } }, 0),
     .fromCorners(.{ .{ 50, -30, 0 }, .{ -50, -30, 5 }, .{ 50, -30, 5 } }, 0),
 };
-
-pub fn tarmac(triangles: []const mesh.Triangle) !mesh.Mesh {
-    const materials = try root.zon.parse([]root.material.Material, std.testing.allocator, files.allocator(), data.materials);
-    return mesh.Mesh.init(sim.allocator, triangles, materials[root.material.find(materials, "TSD*".*).?..][0..1]);
-}
-
-pub fn tarmacLevel() !root.level.Level {
-    var next: root.level.Level = .{};
-    try next.setTrack(try level());
-    return next;
-}
 
 // two cars head on: slot 0 from the origin along -y, slot 3 from y = -14 back toward it, 0.6 m apart across
 pub const poses = [2]sim.State{

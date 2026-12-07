@@ -1,6 +1,6 @@
 // The world in the C ABI (world.zig). Every export checks its pointers and slots; false: nothing changed
 const std = @import("std");
-// (hole world-own-root :tags (world) :sev missing-system :needs (world-jpk-level)) the world builds only inside sim.zig's library and takes its allocator, ABI state types and input checks from it; it needs a root of its own that rbr-native can fetch alone
+// (hole world-own-root :tags (world) :sev missing-system) the world builds only inside sim.zig's library and takes its allocator, ABI state types and input checks from it; it needs a root of its own that rbr-native can fetch alone
 const sim_model = @import("../sim.zig");
 const body_model = @import("../shared/body.zig");
 const chassis = @import("../shared/chassis.zig");

@@ -25,7 +25,7 @@ pub const max_loose = 16;
 pub const max_loose_props = 64; // awake at once; RBR's cones and signs run to hundreds a stage
 const gravity = 9.81; // m/s^2
 const contacts_per_body = 16;
-const lost_depth = 50; // m under the track's lowest corner where a falling prop is lost (ours) // a world's solve holds this many per body it can hold, as the 256 of 16 slots
+const lost_depth = 50; // m under the level's lowest corner where a falling prop is lost (ours) // a world's solve holds this many per body it can hold, as the 256 of 16 slots
 
 pub const Slot = union(enum) {
     open,
@@ -63,7 +63,7 @@ pub const LevelHit = extern struct { slot: u32, impulse: f32, speed: f32, point:
 // a slot's body that the last step's solve pushed off a solid prop asleep: as LevelHit, and which prop
 pub const PropHit = extern struct { slot: u32, prop: u32, impulse: f32, speed: f32, point: [3]f32, normal: [3]f32 };
 
-// a body with no vehicle: gravity, the track, the other bodies
+// a body with no vehicle: gravity, the level, the other bodies
 pub const FreeBody = struct {
     mass: f32,
     inertia: V3, // body frame diagonal, kg m^2
@@ -173,11 +173,11 @@ fn stateSize(slot: Slot) u32 {
     };
 }
 
-// the contacts of bodies[0..level] and of the level, bodies[level]: the track's first, so a stack settles from the
+// the contacts of bodies[0..level] and of the level, bodies[level]: the level's first, so a stack settles from the
 // ground up, then the bodies' with each other
 fn collideAll(world_level: *Level, meets: contact.Meets, bodies: []const contact.Body, level: u16, found: []contact.Pair, dt: f32) []contact.Pair {
     var count: usize = 0;
-    if (world_level.track) |*track| count = contact.collideLevel(bodies, level, meets, track, world_level.surfaces, found, dt).len;
+    if (world_level.mesh) |*mesh| count = contact.collideLevel(bodies, level, meets, mesh, world_level.surfaces, found, dt).len;
     count += contact.collide(bodies[0..level], meets, found[count..], dt).len;
     return found[0..count];
 }
@@ -355,8 +355,8 @@ pub const World = struct {
     pub fn cast(world: *World, from: V3, to: V3, caster: Caster) ?Cast {
         const ray = to - from;
         var best: ?Cast = null;
-        if (world.level.track) |track| if (world.standsOn(caster, .level)) if (track.nearestFrontFace(from, to)) |hit| {
-            best = .{ .fraction = hit.fraction, .point = from + ray * vec.splat(hit.fraction), .normal = track.triangles[hit.triangle].normal, .velocity = vec.splat(0), .on = .{ .level = hit.triangle } };
+        if (world.level.mesh) |mesh| if (world.standsOn(caster, .level)) if (mesh.nearestFrontFace(from, to)) |hit| {
+            best = .{ .fraction = hit.fraction, .point = from + ray * vec.splat(hit.fraction), .normal = mesh.triangles[hit.triangle].normal, .velocity = vec.splat(0), .on = .{ .level = hit.triangle } };
         };
         for (world.slots, 0..) |*slot, slot_index| {
             if (caster == .slot and caster.slot == slot_index) continue; // its own body
@@ -401,9 +401,9 @@ pub const World = struct {
         count = world.gatherSleepers(bodies, 1, count, .solid, dt);
         const found = world.room.found;
         var level_count: usize = 0;
-        if (world.level.track) |*track| {
+        if (world.level.mesh) |*mesh| {
             const pair = [2]contact.Body{ bodies[0], world.level.body() };
-            level_count = contact.collideLevel(&pair, 1, world.meets, track, world.level.surfaces, found, dt).len;
+            level_count = contact.collideLevel(&pair, 1, world.meets, mesh, world.level.surfaces, found, dt).len;
         }
         const pairs = found[0 .. level_count + contact.collideWith(bodies[0..count], world.meets, found[level_count..], dt).len];
         const written = @min(pairs.len, out.len);
@@ -508,10 +508,10 @@ pub const World = struct {
         return true;
     }
 
-    // an awake prop fallen lost_depth under the track's lowest corner; a level of planes holds every prop
+    // an awake prop fallen lost_depth under the level's lowest corner; a world with no level holds every prop
     fn fellOff(world: *const World, state: body_model.State) bool {
-        const track = world.level.track orelse return false;
-        const lowest = track.lowest orelse return false;
+        const mesh = world.level.mesh orelse return false;
+        const lowest = mesh.lowest orelse return false;
         return state.position[2] < lowest - lost_depth;
     }
 
@@ -572,18 +572,9 @@ pub const World = struct {
         world.loose[index] = null;
     }
 
-    // a level handed over as triangles (Level.setTriangles). On an error the old level stays
+    // a level handed over as triangles. On an error the old level stays
     pub fn setTriangles(world: *World, triangles: []const mesh_model.Triangle, surfaces: []const contact.Surface) !void {
-        var next: Level = .{};
-        errdefer next.deinit();
-        try next.setTriangles(triangles, surfaces);
-        world.setLevel(next);
-    }
-
-    // the world takes level, the old one goes
-    pub fn setLevel(world: *World, level: Level) void {
-        world.level.deinit();
-        world.level = level;
+        try world.level.setTriangles(triangles, surfaces);
     }
 
     pub fn remove(world: *World, slot: usize) void {

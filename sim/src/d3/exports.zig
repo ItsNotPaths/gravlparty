@@ -23,7 +23,7 @@ const Car = @import("../car.zig").Car;
 const Material = material_model.Material;
 const Input = sim.Input;
 const State = sim.State;
-const Level = @import("../world/level.zig").Level;
+const Level = @import("../level.zig").Level;
 const allocator = sim.allocator;
 
 pub const Body = extern struct { mass: f32, inertia: [3]f32 };
