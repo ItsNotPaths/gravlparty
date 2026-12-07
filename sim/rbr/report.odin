@@ -22,6 +22,7 @@ Drive_Report :: struct {
 	commands:      Control_Commands, // the control unit's: its throttle, the cylinders it fires, the drivetrain's
 	engine_torque: f32, // N m on the crank
 	starter:       f32, // share of the starter's torque turning the engine
+	blow_off:      Maybe(f32), // kg/s the turbo's blow-off valve vents after the step; none without a turbo
 	wheels:        [Corner]Wheel_Report,
 	air_force:     [3]f32, // N, world
 	air_torque:    [3]f32, // N m, world

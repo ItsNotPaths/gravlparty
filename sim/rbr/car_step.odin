@@ -100,6 +100,7 @@ step_car_to_solve :: proc(level: Level, link: World_Link, seat: int, entry: ^Car
 	engine_torque := turn_engine(car.engine, &state.engine, engine_controls, state.engine_health, state.drivetrain.speeds[.Engine], abs(road_speed), step)
 	starter := starter_share(state.drivetrain.speeds[.Engine], commands.drivetrain.starter, state.drivetrain_health)
 	drive.commands, drive.engine_torque, drive.starter = commands, engine_torque, starter
+	if turbo, turbocharged := car.engine.turbo.?; turbocharged do drive.blow_off = blow_off_flow(turbo, state.engine.turbo.?)
 	spin_up, lock := step_drivetrain(car.drivetrain, car.engine.inertia, &state.drivetrain, commands.drivetrain, state.drivetrain_health, state.drags, engine_torque, step)
 	wear := DAMAGE_SETTINGS[state.damage.mode].drivetrain_wear
 	drain_battery(&state.drivetrain_health, starter, wear, step)

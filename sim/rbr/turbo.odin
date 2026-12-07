@@ -74,6 +74,17 @@ rest_turbo :: proc(turbo: Turbo) -> Turbo_State {
 	return {intake = gas, exhaust = gas, throttle_pressure = REST_MANIFOLD_PRESSURE}
 }
 
+// How far the blow-off valve stands open at the drop across the throttle.
+blow_off_opening :: proc(turbo: Turbo, state: Turbo_State) -> f32 {
+	drop := state.intake.pressure - state.throttle_pressure
+	return turbo.blow_off_opening * clamp((drop - turbo.blow_off_start) / (turbo.blow_off_full - turbo.blow_off_start), 0, 1)
+}
+
+// kg/s the blow-off valve vents from the boost, for the host's sound
+blow_off_flow :: proc(turbo: Turbo, state: Turbo_State) -> f32 {
+	return blow_off_opening(turbo, state) * max(state.intake.pressure - ATMOSPHERE, 0) * VALVE_FLOW
+}
+
 // One step of the valves and the shaft, before the cylinders draw and blow.
 spin_turbo :: proc(turbo: Turbo, state: ^Turbo_State, engine_speed: f32, intake_leak: f32, step: f32) {
 	energy := 0.5 * turbo.inertia * square(state.speed)
@@ -81,9 +92,7 @@ spin_turbo :: proc(turbo: Turbo, state: ^Turbo_State, engine_speed: f32, intake_
 	// The blow-off valve opens when the throttle shuts on boost, the leak with intake damage.
 	boost := state.intake.pressure - ATMOSPHERE
 	if boost > 0 {
-		drop := state.intake.pressure - state.throttle_pressure
-		blow_off := turbo.blow_off_opening * clamp((drop - turbo.blow_off_start) / (turbo.blow_off_full - turbo.blow_off_start), 0, 1)
-		opening := blow_off + turbo.leak_opening * intake_leak
+		opening := blow_off_opening(turbo, state^) + turbo.leak_opening * intake_leak
 		vent_gas(&state.intake, opening * boost * VALVE_FLOW * step, ATMOSPHERE, AIR_GAS_CONSTANT)
 	}
 
