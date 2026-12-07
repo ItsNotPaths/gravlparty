@@ -20,16 +20,22 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "run sim tests");
 
-    // tests/<name>.zig imports src/<name>.zig as <name>, the made-up cars and surfaces as "data"
+    // tests/<tests>.zig imports src/<root>.zig as <root>, the made-up cars and surfaces as "data"
+    const Suite = struct { tests: []const u8, root: []const u8 };
+    const suites = [_]Suite{
+        .{ .tests = "d3", .root = "d3" },             .{ .tests = "fh", .root = "fh" },       .{ .tests = "dr1", .root = "dr1" },
+        .{ .tests = "material", .root = "material" }, .{ .tests = "fork", .root = "fork" },   .{ .tests = "rollback", .root = "rollback" },
+        .{ .tests = "world", .root = "world" },       .{ .tests = "games", .root = "world" }, .{ .tests = "abi", .root = "abi" },
+    };
     const data = b.createModule(.{ .root_source_file = b.path("data/data.zig") });
-    for ([_][]const u8{ "d3", "fh", "dr1", "material", "fork", "rollback", "world", "abi" }) |name| {
-        const root = b.createModule(.{ .root_source_file = b.path(b.fmt("src/{s}.zig", .{name})), .target = target, .optimize = optimize });
+    for (suites) |suite| {
+        const root = b.createModule(.{ .root_source_file = b.path(b.fmt("src/{s}.zig", .{suite.root})), .target = target, .optimize = optimize });
         generic(b, root);
         const tests = b.addTest(.{ .root_module = b.createModule(.{
-            .root_source_file = b.path(b.fmt("tests/{s}.zig", .{name})),
+            .root_source_file = b.path(b.fmt("tests/{s}.zig", .{suite.tests})),
             .target = target,
             .optimize = optimize,
-            .imports = &.{ .{ .name = name, .module = root }, .{ .name = "data", .module = data } },
+            .imports = &.{ .{ .name = suite.root, .module = root }, .{ .name = "data", .module = data } },
         }) });
         test_step.dependOn(&b.addRunArtifact(tests).step);
     }
