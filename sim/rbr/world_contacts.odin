@@ -38,11 +38,29 @@ start_sim :: proc(sim: ^Sim, level: Level, allocator := context.allocator) -> bo
 	return false
 }
 
-// (hole level-replace :tags (level world) :sev missing-system) a level is fixed at start_sim: no new ground, surface maps, bounds or triggers between steps with the seats kept, so a host cannot stream a corridor of road round the cars; props, held parts and the world's slots on a swap undecided
-// A new level between steps, every seat and its car kept; false, and nothing changed, when the world refuses it.
-// Only between steps, on a step every peer has.
+// (hole level-replace-props :tags (level world) :sev missing-system) replace_level refuses a level with moving props, or one replacing a level that had them: the world's props are set whole, which would drop the cars' held parts; a swap that keeps the held parts and the props awake is undecided
+// A new level between steps, every seat and its car kept: the world's ground swapped, each car's overlaps cleared, as
+// they index the last level's triggers and bounds, and its progress found again on the new route. false, and nothing
+// changed, for a level with moving props or one replacing a level that had them, or when the world refuses the
+// ground. The caller owns both levels; the last one is the caller's to free. Only between steps, on a step every peer
+// has.
 replace_level :: proc(sim: ^Sim, level: Level, allocator := context.allocator) -> bool {
-	return false
+	if len(level.props) > 0 || len(sim.level.props) > 0 do return false
+	link := World_Link{sim.world.world, make([]int, len(level.ground), allocator)}
+	if !hand_over_ground(&link, level) {
+		delete(link.ground_of, allocator)
+		return false
+	}
+	delete(sim.world.ground_of, allocator)
+	sim.world, sim.level = link, level
+	for &held in sim.seats {
+		seat, seated := &held.?
+		if !seated do continue
+		seat.state.triggers_overlapped, seat.state.bounds_overlapped = {}, {}
+		seat.state.progress = 0
+		if len(level.route_spline) >= 2 do seat.state.progress = nearest_progress(level.route_spline, seat.state.body.position, 0)
+	}
+	return true
 }
 
 end_sim :: proc(sim: ^Sim, allocator := context.allocator) {

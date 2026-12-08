@@ -160,3 +160,43 @@ a_cast_on_a_torn_off_part_reads_the_body_material :: proc(test: ^testing.T) {
 	testing.expect(test, found)
 	testing.expectf(test, hit.surfaces == {1, 1} && hit.point.z > 45, "met %v at %v", hit.surfaces, hit.point)
 }
+
+// A level swapped in between steps keeps the seated car and its world: casts meet the new ground, not the old, and
+// the car's overlaps, which named the old level's bounds, are cleared.
+@(test)
+a_replaced_level_keeps_the_seat_and_swaps_the_ground :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	world, seated := seat_car(test, flat_gravel(), made_up_car()^, sim.Car_State{body = {position = {0, 0, 50}, orientation = 1}})
+	if !testing.expect(test, seated) do return
+	defer sim.end_sim(world, context.temp_allocator)
+	seat_of(world, 0).state.bounds_overlapped = {list = {0 = 3}, count = 1}
+
+	raised := [?]sim.Ground_Triangle {
+		{corners = {{-200, -200, 10}, {200, -200, 10}, {200, 200, 10}}},
+		{corners = {{-200, -200, 10}, {200, 200, 10}, {-200, 200, 10}}},
+	}
+	level := flat_gravel()
+	level.ground = raised[:]
+	level.ground_grid = sim.build_ground_grid(raised[:], context.temp_allocator)
+	if !testing.expect(test, sim.replace_level(world, level, context.temp_allocator)) do return
+	hit, _, found := sim.world_cast(world.level, world.world, 0, {50, 50, 20}, {50, 50, -20})
+	testing.expect(test, found && abs(hit.fraction - 0.25) < 1e-5)
+	testing.expect(test, world.seats[0] != nil)
+	testing.expect_value(test, seat_of(world, 0).state.bounds_overlapped.count, 0)
+}
+
+// A level with moving props is refused, as setting the world's props would drop the cars' held parts; the old ground
+// stays.
+@(test)
+a_level_with_props_is_not_swapped_in :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	world, seated := seat_car(test, flat_gravel(), made_up_car()^, sim.Car_State{body = {position = {0, 0, 50}, orientation = 1}})
+	if !testing.expect(test, seated) do return
+	defer sim.end_sim(world, context.temp_allocator)
+	level := flat_gravel()
+	props := [1]sim.Level_Prop{}
+	level.props = props[:]
+	testing.expect(test, !sim.replace_level(world, level, context.temp_allocator))
+	hit, _, found := sim.world_cast(world.level, world.world, 0, {50, 50, 20}, {50, 50, -20})
+	testing.expect(test, found && abs(hit.fraction - 0.5) < 1e-5)
+}
