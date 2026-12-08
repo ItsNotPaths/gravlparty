@@ -1,15 +1,16 @@
 // The world's C ABI types and the checks every export makes on what C hands it
 const std = @import("std");
 const body_model = @import("body.zig");
-// (hole world-abi-real :tags (world base) :sev missing-system) the C types are written f32, not vec.Real, and no export tells a binding the width the world was built with, so a binding of the other width reads garbage
+const vec = @import("vec.zig");
+const Real = vec.Real;
 
 pub const allocator = std.heap.page_allocator;
 
 pub const State = extern struct {
-    position: [3]f32,
-    axes: [3][3]f32, // body axes in world: left, back, up (z up, right handed)
-    velocity: [3]f32,
-    angular_velocity: [3]f32, // world frame
+    position: [3]Real,
+    axes: [3][3]Real, // body axes in world: left, back, up (z up, right handed)
+    velocity: [3]Real,
+    angular_velocity: [3]Real, // world frame
 };
 
 pub fn fromAbi(abi_state: State) body_model.State {
@@ -20,10 +21,10 @@ pub fn toAbi(state: body_model.State) State {
     return .{ .position = state.position, .axes = .{ state.axes[0], state.axes[1], state.axes[2] }, .velocity = state.velocity, .angular_velocity = state.angular_velocity };
 }
 
-pub const max_dt: f32 = 1; // s
+pub const max_dt: Real = 1; // s
 
 // past it the steps' integer counts overflow
-pub fn validDt(dt: f32) bool {
+pub fn validDt(dt: Real) bool {
     return dt > 0 and dt <= max_dt;
 }
 

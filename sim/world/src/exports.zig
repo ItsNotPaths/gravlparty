@@ -5,11 +5,11 @@ const body_model = @import("body.zig");
 const hull_model = @import("hull.zig");
 const vec = @import("vec.zig");
 const V3 = vec.V3;
+const Real = vec.Real;
 const mesh_model = @import("mesh.zig");
 const contact = @import("contact.zig");
 const solver = @import("solver.zig");
 const world_model = @import("world.zig");
-// (hole world-abi-real :tags (world base) :sev missing-system) the C types are written f32, not vec.Real, and no export tells a binding the width the world was built with, so a binding of the other width reads garbage
 
 const World = world_model.World;
 const max_loose = world_model.max_loose;
@@ -44,19 +44,24 @@ pub export fn world_loose_places() u32 {
     return max_loose;
 }
 
+// the bytes of one real in every type here: 4 for f32, 8 for f64. A binding of another width must not call further
+pub export fn world_real_size() u32 {
+    return @sizeOf(Real);
+}
+
 // a free body as C gives it: its hull in convex pieces, each its corners in the body frame (left, back, up)
 pub const FreeBody = extern struct {
-    mass: f32, // kg
-    inertia: [3]f32, // body frame diagonal, kg m^2
-    margin: f32, // m the shape reaches past its corners
-    friction: f32,
-    softness: f32, // N s/m: the normal impulse per m of depth a track contact may give
-    crush_speed: f32 = hull_model.default_crush_speed, // m/s closing past which it gives way and slides; infinite: rigid
+    mass: Real, // kg
+    inertia: [3]Real, // body frame diagonal, kg m^2
+    margin: Real, // m the shape reaches past its corners
+    friction: Real,
+    softness: Real, // N s/m: the normal impulse per m of depth a track contact may give
+    crush_speed: Real = hull_model.default_crush_speed, // m/s closing past which it gives way and slides; infinite: rigid
     pieces: ?[*]const Piece,
     piece_count: u32,
 };
 
-pub const Piece = extern struct { corners: ?[*]const [3]f32, corner_count: u32 };
+pub const Piece = extern struct { corners: ?[*]const [3]Real, corner_count: u32 };
 
 // the body copied into its own memory, at the pose with its motion; null: a null pointer, past contact.max_corners in
 // all, or a value that would break a step
@@ -162,8 +167,8 @@ pub const max_level_surfaces = 1 << 16; // a triangle's material is a u16
 pub const max_level_cells = 1 << 24; // the triangles' grid cells, summed: a level's memory
 pub const max_level_extent = 1e6; // m, a corner's farthest from the origin on any axis
 
-pub const LevelTriangle = extern struct { corners: [3][3]f32, surface: u32 }; // surface: into the surfaces given with it
-pub const LevelSurface = extern struct { friction: f32, softness: f32 }; // softness N s/m; infinite: rigid
+pub const LevelTriangle = extern struct { corners: [3][3]Real, surface: u32 }; // surface: into the surfaces given with it
+pub const LevelSurface = extern struct { friction: Real, softness: Real }; // softness N s/m; infinite: rigid
 
 // a level handed over as triangles, each with the surface a hull meets on it, as rb-rowser's ground and fixed props.
 // Each game's wheels read their own surfaces. false and nothing changed: a null pointer; no triangles or surfaces, or
@@ -205,28 +210,28 @@ pub const max_cast_length = 1000; // m: a cast walks the grid cells under it
 pub const CastOn = enum(u32) { level = 0, slot = 1, prop = 2 };
 
 // a face a cast found; on: CastOn; index: the level's triangle, the slot or the prop; velocity: the face's at point
-pub const WorldCast = extern struct { fraction: f32, point: [3]f32, normal: [3]f32, velocity: [3]f32, on: u32, index: u32 };
+pub const WorldCast = extern struct { fraction: Real, point: [3]Real, normal: [3]Real, velocity: [3]Real, on: u32, index: u32 };
 
 // the nearest face along from -> to: the level's triangles, the slots' bodies and the sleeping props; loose bodies
 // are never ground. found false: no face. false: a null pointer, a point not finite, a cast longer than
 // max_cast_length
-pub export fn world_cast(world: ?*World, from: ?*const [3]f32, to: ?*const [3]f32, out: ?*WorldCast, found: ?*bool) bool {
+pub export fn world_cast(world: ?*World, from: ?*const [3]Real, to: ?*const [3]Real, out: ?*WorldCast, found: ?*bool) bool {
     const target = world orelse return false;
     return castFor(target, .any, from orelse return false, to orelse return false, out orelse return false, found orelse return false);
 }
 
 // world_cast for the wheels of the car or body in slot: its own body is not its ground, and it stands only on the
 // kinds it meets. false also: a slot out of range or open
-pub export fn world_cast_for_slot(world: ?*World, slot: u32, from: ?*const [3]f32, to: ?*const [3]f32, out: ?*WorldCast, found: ?*bool) bool {
+pub export fn world_cast_for_slot(world: ?*World, slot: u32, from: ?*const [3]Real, to: ?*const [3]Real, out: ?*WorldCast, found: ?*bool) bool {
     const target = world orelse return false;
     if (slot >= target.slots.len or target.slots[slot] == .open) return false;
     return castFor(target, .{ .slot = slot }, from orelse return false, to orelse return false, out orelse return false, found orelse return false);
 }
 
-fn castFor(world: *World, caster: world_model.Caster, from: *const [3]f32, to: *const [3]f32, out: *WorldCast, found: *bool) bool {
+fn castFor(world: *World, caster: world_model.Caster, from: *const [3]Real, to: *const [3]Real, out: *WorldCast, found: *bool) bool {
     const start: V3 = from.*;
     const end: V3 = to.*;
-    for ([2][3]f32{ from.*, to.* }) |point| for (point) |value| if (!std.math.isFinite(value)) return false;
+    for ([2][3]Real{ from.*, to.* }) |point| for (point) |value| if (!std.math.isFinite(value)) return false;
     if (!(vec.length(end - start) <= max_cast_length)) return false;
     const cast = world.cast(start, end, caster) orelse {
         found.* = false;
@@ -249,13 +254,13 @@ fn onAbi(on: world_model.On) struct { u32, u32 } {
 
 // a body's touch: normal the way out for it; depth < 0 a gap its motion can close in the step; velocity the other
 // side's, at point; on and index as a cast's
-pub const WorldTouch = extern struct { point: [3]f32, normal: [3]f32, depth: f32, velocity: [3]f32, on: u32, index: u32 };
+pub const WorldTouch = extern struct { point: [3]Real, normal: [3]Real, depth: Real, velocity: [3]Real, on: u32, index: u32 };
 
 // what the body at the pose would touch as the body in slot does, from all but that slot: the level's triangles, the
 // other slots' bodies and the sleeping props, out to what its motion can close in a step of dt. Nothing moves or
 // wakes. At most limit, the ones found first; how many in count. false: a null pointer, a slot out of range or open,
 // a body world_add_body refuses, a pose not finite, dt out of (0, sim max_dt]
-pub export fn world_touches(world: ?*World, slot: u32, body: ?*const FreeBody, pose: ?*const abi.State, dt: f32, out: ?[*]WorldTouch, limit: u32, count: ?*u32) bool {
+pub export fn world_touches(world: ?*World, slot: u32, body: ?*const FreeBody, pose: ?*const abi.State, dt: Real, out: ?[*]WorldTouch, limit: u32, count: ?*u32) bool {
     const target = world orelse return false;
     const given = body orelse return false;
     const start = pose orelse return false;
@@ -288,7 +293,7 @@ pub export fn world_remove(world: ?*World, slot: u32) bool {
 }
 
 // the loose bodies are not stepped: a rollback steps again. false: dt out of (0, sim max_dt]
-pub export fn world_step(world: ?*World, dt: f32) bool {
+pub export fn world_step(world: ?*World, dt: Real) bool {
     const target = world orelse return false;
     if (!abi.validDt(dt)) return false;
     target.step(dt);
@@ -296,7 +301,7 @@ pub export fn world_step(world: ?*World, dt: f32) bool {
 }
 
 // once a real step, after world_step, never in a rollback's steps: the loose bodies
-pub export fn world_step_loose(world: ?*World, dt: f32) bool {
+pub export fn world_step_loose(world: ?*World, dt: Real) bool {
     const target = world orelse return false;
     if (!abi.validDt(dt)) return false;
     target.stepLoose(dt);
@@ -350,17 +355,17 @@ pub const PropModel = extern struct {
 // moves; or never
 pub const SettleRule = extern struct {
     settle: u32, // Settle
-    delay: f32, // s
-    speed: f32, // m/s
-    spin: f32, // rad/s
+    delay: Real, // s
+    speed: Real, // m/s
+    spin: Real, // rad/s
 };
 
 pub const Settle = enum(u32) { never = 0, after = 1 }; // never: delay, speed and spin are not read
 
 pub const PropPlacement = extern struct {
     model: u32, // into the models given with it
-    position: [3]f32,
-    axes: [3][3]f32, // rows: left, back, up
+    position: [3]Real,
+    axes: [3][3]Real, // rows: left, back, up
 };
 
 // the level's props, all asleep where placed; the old ones go, awake and held ones too. false and nothing changed: a null
@@ -408,7 +413,7 @@ fn settleOf(given: SettleRule) !world_model.Settle {
     switch (std.enums.fromInt(Settle, given.settle) orelse return error.InvalidProp) {
         .never => return .never,
         .after => {
-            for ([3]f32{ given.delay, given.speed, given.spin }) |value| if (!(std.math.isFinite(value) and value >= 0)) return error.InvalidProp;
+            for ([3]Real{ given.delay, given.speed, given.spin }) |value| if (!(std.math.isFinite(value) and value >= 0)) return error.InvalidProp;
             return .{ .after = .{ .delay = given.delay, .speed = given.speed, .spin = given.spin } };
         },
     }
