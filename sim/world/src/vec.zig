@@ -1,7 +1,9 @@
 const sine_cosine = @import("sine_cosine.zig");
 
-// (hole world-real-option :tags (world base) :sev missing-system) Real is f32 alone: no build option picks f64 (world/build.zig, and sim/build.zig, which pins f32 for the games), and the world's tests run at one width
-pub const Real = f32; // the world's real type
+pub const Real = switch (@import("world_options").real) { // the world's real type: zig build -Dreal
+    .f32 => f32,
+    .f64 => f64,
+};
 pub const V3 = @Vector(3, Real); // Z up: x left, y back, z up, right handed (Blender's frame)
 
 // a vector from the games' frame (x left, y up, z forward): a quarter turn about x

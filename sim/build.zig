@@ -1,11 +1,12 @@
 const std = @import("std");
+const world_build = @import("world/build.zig");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{ .preferred_optimize_mode = .ReleaseFast });
 
-    // the world on its own (world/build.zig), which the games' code imports as "world"
-    const world = b.createModule(.{ .root_source_file = b.path("world/src/root.zig"), .target = target, .optimize = optimize, .pic = true });
+    // the world on its own (world/build.zig), which the games' code imports as "world"; f32, as the games are
+    const world = world_build.module(b, b.path("world"), target, optimize, .f32);
 
     const mod = b.createModule(.{
         .root_source_file = b.path("src/sim.zig"),
