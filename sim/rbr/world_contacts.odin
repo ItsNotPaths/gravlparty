@@ -39,26 +39,59 @@ start_sim :: proc(sim: ^Sim, level: Level, allocator := context.allocator) -> bo
 }
 
 // (hole level-replace-props :tags (level world) :sev missing-system) replace_level refuses a level with moving props, or one replacing a level that had them: the world's props are set whole, which would drop the cars' held parts; a swap that keeps the held parts and the props awake is undecided
-// A new level between steps, every seat and its car kept: the world's ground swapped, each car's overlaps cleared, as
-// they index the last level's triggers and bounds, and its progress found again on the new route. false, and nothing
-// changed, for a level with moving props or one replacing a level that had them, or when the world refuses the
-// ground. The caller owns both levels; the last one is the caller's to free. Only between steps, on a step every peer
-// has.
+// A new level between steps, every seat and its car kept: prepare_level, then install_level. false, and nothing
+// changed, as either refuses it. The caller owns both levels; the last one is the caller's to free. Only between
+// steps, on a step every peer has.
 replace_level :: proc(sim: ^Sim, level: Level, allocator := context.allocator) -> bool {
-	if len(level.props) > 0 || len(sim.level.props) > 0 do return false
-	link := World_Link{sim.world.world, make([]int, len(level.ground), allocator)}
-	if !hand_over_ground(&link, level) {
-		delete(link.ground_of, allocator)
-		return false
+	prepared, ready := prepare_level(level, allocator)
+	if !ready do return false
+	if install_level(sim, prepared, allocator) do return true
+	drop_prepared_level(prepared, allocator)
+	return false
+}
+
+// A level's ground built for the world apart from any sim: the long part of a replace, so it can run on another
+// thread while the sim steps.
+Prepared_Level :: struct {
+	level:     Level,
+	ground_of: []int, // as World_Link's
+	build:     ^gravlparty.Level_Build,
+}
+
+// The level's ground built for install_level, on any thread; not ready, and nothing kept, for a level with moving props
+// or when the world refuses the ground.
+prepare_level :: proc(level: Level, allocator := context.allocator) -> (prepared: Prepared_Level, ready: bool) {
+	if len(level.props) > 0 do return
+	prepared = {level = level, ground_of = make([]int, len(level.ground), allocator)}
+	triangles, surfaces := ground_triangles(level, &prepared.ground_of)
+	if len(triangles) > 0 do prepared.build = gravlparty.world_build_level(raw_data(triangles), u32(len(triangles)), raw_data(surfaces), u32(len(surfaces)))
+	if prepared.build == nil {
+		delete(prepared.ground_of, allocator)
+		return {}, false
 	}
+	return prepared, true
+}
+
+// A prepared level never installed: its build freed.
+drop_prepared_level :: proc(prepared: Prepared_Level, allocator := context.allocator) {
+	gravlparty.world_free_level(prepared.build)
+	delete(prepared.ground_of, allocator)
+}
+
+// The prepared level in place of the sim's between steps, every seat and its car kept: the world's ground swapped,
+// each car's overlaps cleared, as they index the last level's triggers and bounds, and its progress found again on the
+// new route. false, and nothing changed, when the sim's level has moving props: the world's props are set whole,
+// which would drop the cars' held parts. allocator: the one the sim's last ground_of came from.
+install_level :: proc(sim: ^Sim, prepared: Prepared_Level, allocator := context.allocator) -> bool {
+	if len(sim.level.props) > 0 || !gravlparty.world_install_level(sim.world.world, prepared.build) do return false
 	delete(sim.world.ground_of, allocator)
-	sim.world, sim.level = link, level
+	sim.world.ground_of, sim.level = prepared.ground_of, prepared.level
 	for &held in sim.seats {
 		seat, seated := &held.?
 		if !seated do continue
 		seat.state.triggers_overlapped, seat.state.bounds_overlapped = {}, {}
 		seat.state.progress = 0
-		if len(level.route_spline) >= 2 do seat.state.progress = nearest_progress(level.route_spline, seat.state.body.position, 0)
+		if len(sim.level.route_spline) >= 2 do seat.state.progress = nearest_progress(sim.level.route_spline, seat.state.body.position, 0)
 	}
 	return true
 }
@@ -216,20 +249,28 @@ face_surfaces :: proc(level: Level, link: World_Link, on: gravlparty.Cast_On, in
 
 @(private = "file")
 hand_over_ground :: proc(link: ^World_Link, level: Level) -> bool {
-	surfaces := make([]gravlparty.Level_Surface, len(level.materials), context.temp_allocator)
+	triangles, surfaces := ground_triangles(level, &link.ground_of)
+	if len(triangles) == 0 do return false
+	return gravlparty.world_set_triangles(link.world, raw_data(triangles), u32(len(triangles)), raw_data(surfaces), u32(len(surfaces)))
+}
+
+// The level's ground as the world takes it, from the temp allocator; ground_of cut to the triangles kept, each's
+// index into Level.ground. One with no area stays out.
+@(private = "file")
+ground_triangles :: proc(level: Level, ground_of: ^[]int) -> (triangles: []gravlparty.Level_Triangle, surfaces: []gravlparty.Level_Surface) {
+	surfaces = make([]gravlparty.Level_Surface, len(level.materials), context.temp_allocator)
 	for material, index in level.materials do surfaces[index] = world_surface(material)
-	triangles := make([dynamic]gravlparty.Level_Triangle, 0, len(level.ground), context.temp_allocator)
+	kept := make([dynamic]gravlparty.Level_Triangle, 0, len(level.ground), context.temp_allocator)
 	for triangle, index in level.ground {
 		area := linalg.cross(triangle.corners[1] - triangle.corners[0], triangle.corners[2] - triangle.corners[0])
 		if !(linalg.dot(area, area) > 0) do continue
 		centre := (triangle.corners[0] + triangle.corners[1] + triangle.corners[2]) / 3
 		surfaces_here, blend := ground_surfaces_at(level, triangle, centre)
-		link.ground_of[len(triangles)] = index
-		append(&triangles, gravlparty.Level_Triangle{triangle.corners, u32(surfaces_here[blend >= 0.5 ? 1 : 0])})
+		ground_of[len(kept)] = index
+		append(&kept, gravlparty.Level_Triangle{triangle.corners, u32(surfaces_here[blend >= 0.5 ? 1 : 0])})
 	}
-	link.ground_of = link.ground_of[:len(triangles)]
-	if len(triangles) == 0 do return false
-	return gravlparty.world_set_triangles(link.world, raw_data(triangles), u32(len(triangles)), raw_data(surfaces), u32(len(surfaces)))
+	ground_of^ = ground_of[:len(kept)]
+	return kept[:], surfaces
 }
 
 // A material as the world's hulls meet it: its slow hit friction squared against their friction of 1; rigid, or soft

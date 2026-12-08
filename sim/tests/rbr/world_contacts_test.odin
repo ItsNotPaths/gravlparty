@@ -1,6 +1,8 @@
 package tests
 
+import "base:runtime"
 import "core:testing"
+import "core:thread"
 import sim "../../rbr"
 import "../../rbr/gravlparty"
 
@@ -199,4 +201,37 @@ a_level_with_props_is_not_swapped_in :: proc(test: ^testing.T) {
 	testing.expect(test, !sim.replace_level(world, level, context.temp_allocator))
 	hit, _, found := sim.world_cast(world.level, world.world, 0, {50, 50, 20}, {50, 50, -20})
 	testing.expect(test, found && abs(hit.fraction - 0.5) < 1e-5)
+}
+
+// A level prepared on another thread while the sim stands installs between steps as replace_level would: casts meet
+// its ground, and the seat stays.
+@(test)
+a_level_prepared_on_another_thread_installs :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	world, seated := seat_car(test, flat_gravel(), made_up_car()^, sim.Car_State{body = {position = {0, 0, 50}, orientation = 1}})
+	if !testing.expect(test, seated) do return
+	defer sim.end_sim(world, context.temp_allocator)
+	Job :: struct {
+		level:     sim.Level,
+		allocator: runtime.Allocator, // outlives the worker, whose temp allocator goes with it
+		prepared:  sim.Prepared_Level,
+		ready:     bool,
+	}
+	raised := [?]sim.Ground_Triangle {
+		{corners = {{-200, -200, 10}, {200, -200, 10}, {200, 200, 10}}},
+		{corners = {{-200, -200, 10}, {200, 200, 10}, {-200, 200, 10}}},
+	}
+	job := Job{level = flat_gravel(), allocator = context.temp_allocator}
+	job.level.ground = raised[:]
+	job.level.ground_grid = sim.build_ground_grid(raised[:], context.temp_allocator)
+	worker := thread.create_and_start_with_poly_data(&job, proc(job: ^Job) {
+		job.prepared, job.ready = sim.prepare_level(job.level, job.allocator)
+	})
+	thread.join(worker)
+	thread.destroy(worker)
+	if !testing.expect(test, job.ready) do return
+	if !testing.expect(test, sim.install_level(world, job.prepared, context.temp_allocator)) do return
+	hit, _, found := sim.world_cast(world.level, world.world, 0, {50, 50, 20}, {50, 50, -20})
+	testing.expect(test, found && abs(hit.fraction - 0.25) < 1e-5)
+	testing.expect(test, world.seats[0] != nil)
 }

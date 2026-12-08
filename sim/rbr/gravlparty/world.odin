@@ -157,12 +157,20 @@ check_real_size :: proc "contextless" () {
 	if world_real_size() != size_of(Real) do panic_contextless("gravlparty: the world library has another real type (zig build -Dreal)")
 }
 
+Level_Build :: struct {} // the world's, opaque
+
 @(default_calling_convention = "c")
 foreign world_library {
 	world_real_size :: proc() -> u32 ---
 	world_create :: proc(slot_count: u32) -> ^World ---
 	world_destroy :: proc(world: ^World) ---
 	world_set_triangles :: proc(world: ^World, triangles: [^]Level_Triangle, count: u32, surfaces: [^]Level_Surface, surface_count: u32) -> bool ---
+	// as world_set_triangles takes them, built apart from any world, on any thread; nil: what it refuses
+	world_build_level :: proc(triangles: [^]Level_Triangle, count: u32, surfaces: [^]Level_Surface, surface_count: u32) -> ^Level_Build ---
+	// the build in place of the world's level; the world's after
+	world_install_level :: proc(world: ^World, build: ^Level_Build) -> bool ---
+	// a build never installed
+	world_free_level :: proc(build: ^Level_Build) ---
 	world_set_props :: proc(world: ^World, models: [^]Prop_Model, model_count: u32, placements: [^]Prop_Placement, count: u32) -> bool ---
 	world_set_kinds_meet :: proc(world: ^World, first, second: Kind, meet: bool) -> bool ---
 	world_keep_car_slots :: proc(world: ^World, count: u32) -> bool ---
