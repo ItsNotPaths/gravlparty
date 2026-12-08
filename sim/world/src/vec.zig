@@ -1,6 +1,8 @@
 const d3math = @import("d3math.zig");
 
-pub const V3 = @Vector(3, f32); // Z up: x left, y back, z up, right handed (Blender's frame)
+// (hole world-real-switch :tags (world base) :sev missing-system) Real is f32 alone: V3 takes it, but every other f32 (abi.zig's State and the exports' types, body, contact, solver, mesh, d3math) names f32 itself, and no build option picks f64
+pub const Real = f32; // the world's real type
+pub const V3 = @Vector(3, Real); // Z up: x left, y back, z up, right handed (Blender's frame)
 
 // a vector from the games' frame (x left, y up, z forward): a quarter turn about x
 pub fn fromYUp(vector: V3) V3 {

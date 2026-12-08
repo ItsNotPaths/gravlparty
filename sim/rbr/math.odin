@@ -3,6 +3,9 @@ package sim
 import "core:math/linalg"
 import "../libm"
 
+// (hole step-real-switch :tags (physics base) :needs (world-real-switch) :sev missing-system) Real is f32 alone and nothing names it: the step's reals are written f32 (about 765 places), and no #config define picks f64; snapshot packing, the binding's ABI types and drive-hash's pinned hashes follow the width
+Real :: f32 // the step's real type
+
 // (hole math :tags (physics base) :sev unchecked) curve lookup and gas, ported; the curve, gas volume and gas temperature checked against the original, the rest not yet; ledger: ledger/math.txt
 
 // A piecewise linear curve over a fixed axis, flat past both ends. The axis rises strictly.
