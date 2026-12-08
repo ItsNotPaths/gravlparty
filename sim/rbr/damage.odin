@@ -11,15 +11,15 @@ Damage_Mode :: enum {
 }
 
 Damage_Setting :: struct {
-	hit_scale:          f32, // of every hit's impulse
+	hit_scale:          Real, // of every hit's impulse
 	mechanical:         bool, // hits reach the engine, clutch, starter and cooling
-	radiator_hole_most: f32,
-	gears_least:        f32, // the gears' health wears no lower
+	radiator_hole_most: Real,
+	gears_least:        Real, // the gears' health wears no lower
 	engine_fire:        bool, // a hard enough hit kills the electrics
 	cylinders_break:    bool, // for the engine's health
-	corner_sensitivity: f32, // to the corner's own loads
-	damper_sensitivity: f32, // to the damper's own loads
-	drivetrain_wear:    f32,
+	corner_sensitivity: Real, // to the corner's own loads
+	damper_sensitivity: Real, // to the damper's own loads
+	drivetrain_wear:    Real,
 }
 
 DAMAGE_SETTINGS := [Damage_Mode]Damage_Setting {
@@ -73,14 +73,14 @@ Damage_Target :: union {
 
 Damage_Entry :: struct {
 	effect:    Damage_Effect,
-	threshold: f32, // N s of hit
-	gain:      f32, // per N s past the threshold, for the effects that grow or wear
+	threshold: Real, // N s of hit
+	gain:      Real, // per N s past the threshold, for the effects that grow or wear
 	target:    Damage_Target,
 }
 
 Damage_Link :: struct {
 	zone:   u8,
-	weight: f32,
+	weight: Real,
 }
 
 // A zone of the body, as the car's hull numbers it. A hit names two: the part it struck and the body around it. How
@@ -90,7 +90,7 @@ Damage_Zone :: struct {
 	entry_count: int,
 	reaches:     [4]Damage_Link, // zones whose entries a hit on this body zone also sets off, weighted
 	reach_count: int,
-	fire_share:  f32, // of the hit that counts toward an engine fire
+	fire_share:  Real, // of the hit that counts toward an engine fire
 }
 
 // Every byte a hull can name; the shipped cars use the first 64.
@@ -126,7 +126,7 @@ report_hit :: proc(
 	state: ^Damage_State,
 	targets: Damage_Targets,
 	part_zone, body_zone: u8,
-	impulse: f32,
+	impulse: Real,
 ) {
 	if state.mode == .Off do return
 	setting := DAMAGE_SETTINGS[state.mode]
@@ -149,7 +149,7 @@ counts_as_zone :: proc(zone: u8) -> bool {
 	return zone > 0 && zone < DAMAGE_ZONES
 }
 
-set_off :: proc(zone: Damage_Zone, setting: Damage_Setting, state: ^Damage_State, targets: Damage_Targets, strength: f32) {
+set_off :: proc(zone: Damage_Zone, setting: Damage_Setting, state: ^Damage_State, targets: Damage_Targets, strength: Real) {
 	entries := zone.entries
 	for entry in entries[:zone.entry_count] {
 		hit := strength * (1 - HIT_SCATTER + 2 * HIT_SCATTER * next_random(&state.seed))
@@ -157,7 +157,7 @@ set_off :: proc(zone: Damage_Zone, setting: Damage_Setting, state: ^Damage_State
 	}
 }
 
-apply_damage :: proc(entry: Damage_Entry, setting: Damage_Setting, state: ^Damage_State, targets: Damage_Targets, hit: f32) {
+apply_damage :: proc(entry: Damage_Entry, setting: Damage_Setting, state: ^Damage_State, targets: Damage_Targets, hit: Real) {
 	engine, drivetrain := targets.engine, targets.drivetrain
 	// latches and mounts see the hit before the setting scaled it
 	reached := hit / setting.hit_scale if entry.effect == .Latch || entry.effect == .Hard_Latch || entry.effect == .Mount else hit
@@ -219,13 +219,13 @@ apply_damage :: proc(entry: Damage_Entry, setting: Damage_Setting, state: ^Damag
 }
 
 // An impulse on the body at a world point; contacts that only touched do nothing.
-hit :: proc(car: Car, state: ^Car_State, point: [3]f32, impulse: f32, zone_hits: ^Zone_Hit_List) {
+hit :: proc(car: Car, state: ^Car_State, point: [3]Real, impulse: Real, zone_hits: ^Zone_Hit_List) {
 	if impulse <= 0 do return
 	damage_car(car, state, unplace(pose_of(state.body), point), impulse, zone_hits)
 }
 
 // A hit on the car at a point in the car frame damages it at the zones of the hull there, and is listed by them.
-damage_car :: proc(car: Car, state: ^Car_State, point: [3]f32, impulse: f32, zone_hits: ^Zone_Hit_List) {
+damage_car :: proc(car: Car, state: ^Car_State, point: [3]Real, impulse: Real, zone_hits: ^Zone_Hit_List) {
 	part_zone, body_zone := hull_zones_at(car.hull, point)
 	list_zone_hit(zone_hits, {part_zone, body_zone, impulse})
 	targets := Damage_Targets{&state.engine_health, &state.drivetrain_health, &state.corners, &state.hinges, &state.mounts}

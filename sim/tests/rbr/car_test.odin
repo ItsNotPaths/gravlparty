@@ -5,7 +5,7 @@ import "core:testing"
 import sim "../../rbr"
 
 STEERING :: sim.Steering{lock = 2.35, rack_ratio = 0.04}
-STEERING_STEP :: f32(1.0 / 256)
+STEERING_STEP :: sim.Real(1.0 / 256)
 
 @(test)
 steering_follows_at_a_limited_rate :: proc(test: ^testing.T) {
@@ -31,7 +31,7 @@ steering_follows_at_a_limited_rate :: proc(test: ^testing.T) {
 	testing.expect(test, abs(state.turn - (0.99 - 20 * STEERING_STEP)) < 1e-6)
 }
 
-DRAG_AREA :: f32(0.5 * 2.0) // the Xsara: drag coefficient 0.5, front area 2 m2
+DRAG_AREA :: sim.Real(0.5 * 2.0) // the Xsara: drag coefficient 0.5, front area 2 m2
 
 @(test)
 air_drag_grows_with_the_square_of_speed :: proc(test: ^testing.T) {
@@ -47,7 +47,7 @@ air_drag_grows_with_the_square_of_speed :: proc(test: ^testing.T) {
 air_slows_only_a_fast_spin :: proc(test: ^testing.T) {
 	state := sim.Body_State{orientation = 1, angular_velocity = {0, 4.9, 0}}
 	_, torque := sim.air_drag(DRAG_AREA, state)
-	testing.expect_value(test, torque, [3]f32{})
+	testing.expect_value(test, torque, [3]sim.Real{})
 	state.angular_velocity = {0, 0, 7}
 	_, torque = sim.air_drag(DRAG_AREA, state)
 	testing.expect(test, abs(torque.z + sim.SPIN_DRAG * 4) < 1e-4)

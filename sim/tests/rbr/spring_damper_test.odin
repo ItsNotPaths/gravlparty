@@ -21,7 +21,7 @@ CORNER :: sim.Spring_Damper {
 	fast_bump             = sim.Fast_Damping{break_speed = 1, damping = 3500},
 }
 
-force_at :: proc(travel, speed: f32, wear: sim.Damper_Wear = 0) -> f32 {
+force_at :: proc(travel, speed: sim.Real, wear: sim.Damper_Wear = 0) -> sim.Real {
 	result := sim.suspension_force(CORNER, wear, travel, speed)
 	return result.force - result.damping * speed
 }
@@ -40,7 +40,7 @@ helper_spring_joins_smoothly :: proc(test: ^testing.T) {
 // the damper bends to its fast slope at the break speed with no jump
 @(test)
 damper_knee_is_continuous :: proc(test: ^testing.T) {
-	travel: f32 = 0.25
+	travel: sim.Real = 0.25
 	below := force_at(travel, -0.999) - force_at(travel, 0)
 	above := force_at(travel, -1.001) - force_at(travel, 0)
 	testing.expect(test, abs(above - below) < 10)

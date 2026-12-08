@@ -11,7 +11,7 @@ HULL_EDGE_ANGLE :: 0.17453293 // rad, faces meeting flatter than this share no e
 
 // A convex collision hull in its body's frame. Each face winds so (b - a) x (c - a) points out.
 Hull :: struct {
-	points:    [][3]f32,
+	points:    [][3]Real,
 	triangles: [][3]u8, // point indexes
 	edges:     []Hull_Edge, // where two faces meet at 10 degrees or more; flatter seams are no edge
 	zones:     Maybe(Hull_Zones),
@@ -45,15 +45,15 @@ HIT_ZONE_OVERSHOOT :: 1.01 // of the ray: a face this little past the centre sti
 // goes in through, sampled on the part map for the part struck and the body map for the body around it. A ray that
 // meets no face, or a hull with no maps, gives zone 0, the cells no part is painted in, as in the original. The
 // original took the first face that met the ray, which on a convex hull is the nearest.
-hull_zones_at :: proc(hull: Hull, point: [3]f32) -> (part_zone, body_zone: u8) {
+hull_zones_at :: proc(hull: Hull, point: [3]Real) -> (part_zone, body_zone: u8) {
 	zones, has_zones := hull.zones.?
 	if !has_zones do return
 	length := linalg.length(point)
 	if length <= 0.001 do return
 	start := point * (HIT_ZONE_REACH / length)
 	direction := -start
-	nearest := f32(HIT_ZONE_OVERSHOOT)
-	uv: [2]f32
+	nearest := Real(HIT_ZONE_OVERSHOOT)
+	uv: [2]Real
 	found := false
 	for triangle, index in hull.triangles {
 		a := hull.points[triangle[0]]
@@ -71,9 +71,9 @@ hull_zones_at :: proc(hull: Hull, point: [3]f32) -> (part_zone, body_zone: u8) {
 		if fraction <= 0 || fraction >= nearest do continue
 		nearest, found = fraction, true
 		corners := zones.triangle_uvs[index]
-		weights := [3]f32{1 - u - v, u, v}
+		weights := [3]Real{1 - u - v, u, v}
 		uv = {}
-		for corner in 0 ..< 3 do uv += weights[corner] * [2]f32{f32(corners[corner].x), f32(corners[corner].y)}
+		for corner in 0 ..< 3 do uv += weights[corner] * [2]Real{Real(corners[corner].x), Real(corners[corner].y)}
 		uv /= 256
 	}
 	if !found do return
@@ -81,8 +81,8 @@ hull_zones_at :: proc(hull: Hull, point: [3]f32) -> (part_zone, body_zone: u8) {
 }
 
 @(private = "file")
-zone_cell :: proc(zone_map: Zone_Map, uv: [2]f32) -> u8 {
-	column := clamp(int(f32(zone_map.width) * uv.x), 0, zone_map.width - 1)
-	row := clamp(int(f32(zone_map.width) * uv.y), 0, zone_map.width - 1)
+zone_cell :: proc(zone_map: Zone_Map, uv: [2]Real) -> u8 {
+	column := clamp(int(Real(zone_map.width) * uv.x), 0, zone_map.width - 1)
+	row := clamp(int(Real(zone_map.width) * uv.y), 0, zone_map.width - 1)
 	return zone_map.cells[row * zone_map.width + column]
 }

@@ -6,7 +6,7 @@ import sim "../../rbr"
 
 // Flat gravel with cubes of 10 kg that sleep after 0.5 s still, one resting at each place.
 @(private = "file")
-cube_level :: proc(test: ^testing.T, places: ..[3]f32) -> sim.Level {
+cube_level :: proc(test: ^testing.T, places: ..[3]sim.Real) -> sim.Level {
 	hull, problem := sim.convex_hull(CUBE_CORNERS[:], context.temp_allocator)
 	testing.expect_value(test, problem, "")
 	level := flat_gravel()
@@ -21,14 +21,14 @@ cube_level :: proc(test: ^testing.T, places: ..[3]f32) -> sim.Level {
 
 // A solid metre cube: its inertia about each axis is m / 6.
 @(private = "file")
-cube_body :: proc(inverse_mass: f32) -> sim.Body {
+cube_body :: proc(inverse_mass: sim.Real) -> sim.Body {
 	turn := 6 * inverse_mass
-	return {inverse_mass = inverse_mass, inverse_inertia = matrix[3, 3]f32{turn, 0, 0, 0, turn, 0, 0, 0, turn}}
+	return {inverse_mass = inverse_mass, inverse_inertia = matrix[3, 3]sim.Real{turn, 0, 0, 0, turn, 0, 0, 0, turn}}
 }
 
 // The car at 10 m/s into a cube: a light one is knocked away and barely slows it, a heavy one takes most of its speed.
 @(private = "file")
-speed_after_hitting :: proc(test: ^testing.T, inverse_mass: f32) -> (car_speed, prop_moved: f32) {
+speed_after_hitting :: proc(test: ^testing.T, inverse_mass: sim.Real) -> (car_speed, prop_moved: sim.Real) {
 	level := cube_level(test, {0, -6, 0.5})
 	level.prop_bodies[0].body = cube_body(inverse_mass)
 	world := made_up_sim(test, level, {0, 0, 0.6})
@@ -37,7 +37,7 @@ speed_after_hitting :: proc(test: ^testing.T, inverse_mass: f32) -> (car_speed, 
 	for _ in 0 ..< 150 do sim.step(world, {}) // settle on the wheels
 	seat_of(world, 0).state.body.velocity = {0, -10, 0}
 	for _ in 0 ..< 150 do sim.step(world, {})
-	moved := linalg.distance(sim.prop_pose(world.world, 0).position, [3]f32{0, -6, 0.5})
+	moved := linalg.distance(sim.prop_pose(world.world, 0).position, [3]sim.Real{0, -6, 0.5})
 	return linalg.length(seat_of(world, 0).state.body.velocity), moved
 }
 
@@ -54,7 +54,7 @@ the_car_knocks_light_props_away_and_is_stopped_by_heavy_ones :: proc(test: ^test
 @(test)
 a_cone_never_touches_the_car :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	speed_past :: proc(test: ^testing.T, place: [3]f32) -> (speed: f32, moved: f32, struck: int) {
+	speed_past :: proc(test: ^testing.T, place: [3]sim.Real) -> (speed: sim.Real, moved: sim.Real, struck: int) {
 		level := cube_level(test, place)
 		level.prop_bodies[0].wheels_pass = true
 		world := made_up_sim(test, level, {0, 0, 0.6})
@@ -86,7 +86,7 @@ a_prop_that_stays_asleep_is_a_hit_on_the_car :: proc(test: ^testing.T) {
 	seat_of(world, 0).state.recovery.phase = sim.Driving{}
 	for _ in 0 ..< 150 do sim.step(world, {})
 	seat_of(world, 0).state.body.velocity = {0, -10, 0}
-	struck: f32
+	struck: sim.Real
 	for _ in 0 ..< 150 {
 		sim.step(world, {})
 		hits := seat_of(world, 0).report.driven.?.hits
@@ -96,7 +96,7 @@ a_prop_that_stays_asleep_is_a_hit_on_the_car :: proc(test: ^testing.T) {
 		}
 	}
 	testing.expectf(test, struck > 0.8 * 1250 * 10, "the car's 10 m/s into it gave %.0f N s", struck)
-	testing.expect(test, linalg.distance(sim.prop_pose(world.world, 0).position, [3]f32{0, -6, 0.5}) < 0.001, "it stayed where it was")
+	testing.expect(test, linalg.distance(sim.prop_pose(world.world, 0).position, [3]sim.Real{0, -6, 0.5}) < 0.001, "it stayed where it was")
 }
 
 // A 6 by 6 m slab 0.3 m high resting at the origin, for a car to stand on.
@@ -109,7 +109,7 @@ slab_level :: proc(test: ^testing.T, wheels_pass: bool) -> sim.Level {
 }
 
 @(private = "file")
-standing_height :: proc(test: ^testing.T, level: sim.Level) -> f32 {
+standing_height :: proc(test: ^testing.T, level: sim.Level) -> sim.Real {
 	car := made_up_car()
 	// a 2 m cube for its hull, all above the centre of gravity: clear of the slab on either side of it
 	car.hull = cube_hull(test, {0, 0, 1})

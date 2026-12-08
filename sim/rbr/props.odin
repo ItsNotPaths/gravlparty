@@ -12,9 +12,9 @@ Prop_Body :: struct {
 // A body sleeps once both speeds stay under these for the delay while it rests on something nothing moves: a prop,
 // or a part torn off the car.
 Sleep_Rule :: struct {
-	delay:         f32, // s
-	speed:         f32, // m/s
-	angular_speed: f32, // rad/s
+	delay:         Real, // s
+	speed:         Real, // m/s
+	angular_speed: Real, // rad/s
 }
 
 // A prop's shape in its own frame, unscaled: a convex hull of one surface.
@@ -28,5 +28,5 @@ Level_Prop :: struct {
 	shape: int, // into Level.prop_shapes
 	body:  int, // into Level.prop_bodies
 	rest:  Body_Pose,
-	scale: [3]f32, // never mirrored
+	scale: [3]Real, // never mirrored
 }

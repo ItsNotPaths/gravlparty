@@ -6,8 +6,8 @@ import sim "../../rbr"
 
 // the gravel and snow maps every car shares
 gravel_control_unit :: proc() -> sim.Control_Unit {
-	centre_speeds := [sim.PEDAL_POINTS]f32{0, 5.56, 11.1, 16.7, 22.2, 27.8, 33.3, 38.9, 44.4, 50, 55.6}
-	front_speeds := [sim.PEDAL_POINTS]f32{0, 2.78, 5.56, 8.33, 11.1, 13.8, 16.7, 22.2, 27.7, 38.9, 55.6}
+	centre_speeds := [sim.PEDAL_POINTS]sim.Real{0, 5.56, 11.1, 16.7, 22.2, 27.8, 33.3, 38.9, 44.4, 50, 55.6}
+	front_speeds := [sim.PEDAL_POINTS]sim.Real{0, 2.78, 5.56, 8.33, 11.1, 13.8, 16.7, 22.2, 27.7, 38.9, 55.6}
 	centre := sim.Lock_Map {
 		throttle = {0, .0625, .1, .25, .375, .5, .625, .75, 1, 1, 1},
 		brake    = {0, .1, .2, .4, .7, 1, 1, 1, 1, 1, 1},
@@ -16,7 +16,7 @@ gravel_control_unit :: proc() -> sim.Control_Unit {
 	}
 	left_foot := centre
 	left_foot.brake = {0, 0, 0, .2, .3, .5, .8, 1, 1, 1, 1}
-	front_pedal := [sim.PEDAL_POINTS]f32{0, 0, .167, .33, .5, .67, .833, 1, 1, 1, 1}
+	front_pedal := [sim.PEDAL_POINTS]sim.Real{0, 0, .167, .33, .5, .67, .833, 1, 1, 1, 1}
 	unit := sim.Control_Unit {
 		up_hold             = 0.7,
 		down_hold           = 0.2,
@@ -59,13 +59,13 @@ Control_Test :: struct {
 	state:   sim.Control_Unit_State,
 }
 
-control_test :: proc(assists: sim.Assists, gear: sim.Gear, engine_speed: f32, spin: f32 = 0) -> Control_Test {
+control_test :: proc(assists: sim.Assists, gear: sim.Gear, engine_speed: sim.Real, spin: sim.Real = 0) -> Control_Test {
 	drive := rolling_drivetrain(xsara_drivetrain(), spin, gear)
 	drive.speeds[.Engine] = engine_speed
 	return {gravel_control_unit(), assists, limited_engine(), drive, {wanted = gear}}
 }
 
-control :: proc(fixture: ^Control_Test, pedals: sim.Pedals, change: sim.Gear_Change, road_speed: f32) -> sim.Control_Commands {
+control :: proc(fixture: ^Control_Test, pedals: sim.Pedals, change: sim.Gear_Change, road_speed: sim.Real) -> sim.Control_Commands {
 	return sim.update_control_unit(
 		fixture.unit,
 		fixture.assists,
@@ -114,7 +114,7 @@ handbrake_opens_only_the_centre :: proc(test: ^testing.T) {
 locks_follow_the_strongest_map :: proc(test: ^testing.T) {
 	// the rear opens with speed when the pedals are off, whichever way the car goes
 	unit := gravel_control_unit()
-	fast := f32(50 / sim.LOCK_MAP_RADIUS)
+	fast := sim.Real(50 / sim.LOCK_MAP_RADIUS)
 	backwards := -fast
 	forward_lock := sim.differential_locks(unit, fast, IDLE_PEDALS)[.Rear]
 	testing.expect(test, abs(forward_lock - 0.3) < 1e-3, "rear lock at 50 m/s")
@@ -127,7 +127,7 @@ locks_follow_the_strongest_map :: proc(test: ^testing.T) {
 		throttle = 0.3,
 		brake    = 0.3,
 	}
-	stopped := f32(0)
+	stopped := sim.Real(0)
 	testing.expect(test, abs(sim.differential_locks(unit, stopped, both)[.Centre] - 0.25) < 1e-5, "left foot centre lock")
 	only_brake := sim.Pedals {
 		brake = 0.3,
@@ -180,7 +180,7 @@ automatic_shifts_up_only_when_moving :: proc(test: ^testing.T) {
 @(test)
 automatic_drops_to_neutral_after_a_whole_stop :: proc(test: ^testing.T) {
 	fixture := control_test({.Automatic_Gears}, FIRST, 900 * RPM)
-	stop :: proc(fixture: ^Control_Test, seconds: f32) {
+	stop :: proc(fixture: ^Control_Test, seconds: sim.Real) {
 		for _ in 0 ..< int(seconds / STEP) do control(fixture, IDLE_PEDALS, KEEP, 0)
 	}
 	// two short stops with a roll between do not add up

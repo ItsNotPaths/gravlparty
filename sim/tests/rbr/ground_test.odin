@@ -22,7 +22,7 @@ ground_hit_reads_both_surfaces_and_the_blend :: proc(test: ^testing.T) {
 	hit, found := sim.ground_hit(level, {5, 2, 1}, {0, 0, -1}, 2)
 	testing.expect(test, found)
 	testing.expect_value(test, hit.distance, 1)
-	testing.expect_value(test, hit.normal, [3]f32{0, 0, 1})
+	testing.expect_value(test, hit.normal, [3]sim.Real{0, 0, 1})
 	testing.expect_value(test, hit.surfaces, [2]u8{8, 20}) // u 0.5 on map A: column 8
 	testing.expect_value(test, hit.blend, 0.5)
 
@@ -38,13 +38,13 @@ ground_hit_reads_both_surfaces_and_the_blend :: proc(test: ^testing.T) {
 ground_grid_finds_what_every_triangle_finds :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	seed: u32 = 12345
-	next :: proc(seed: ^u32, low, high: f32) -> f32 {
+	next :: proc(seed: ^u32, low, high: sim.Real) -> sim.Real {
 		seed^ = seed^ * 1664525 + 1013904223
-		return low + (high - low) * f32(seed^ >> 8) / f32(1 << 24)
+		return low + (high - low) * sim.Real(seed^ >> 8) / sim.Real(1 << 24)
 	}
 	triangles := make([]sim.Ground_Triangle, 800, context.temp_allocator)
 	for &triangle, index in triangles {
-		centre := [3]f32{next(&seed, -60, 60), next(&seed, -60, 60), next(&seed, -3, 3)}
+		centre := [3]sim.Real{next(&seed, -60, 60), next(&seed, -60, 60), next(&seed, -3, 3)}
 		for &corner in triangle.corners do corner = centre + {next(&seed, -6, 6), next(&seed, -6, 6), next(&seed, -1, 1)}
 		triangle.maps = {u16(index % 2), 0}
 	}
@@ -54,8 +54,8 @@ ground_grid_finds_what_every_triangle_finds :: proc(test: ^testing.T) {
 
 	hits := 0
 	for _ in 0 ..< 400 {
-		start := [3]f32{next(&seed, -55, 55), next(&seed, -55, 55), 5}
-		direction := [3]f32{next(&seed, -0.3, 0.3), next(&seed, -0.3, 0.3), -1}
+		start := [3]sim.Real{next(&seed, -55, 55), next(&seed, -55, 55), 5}
+		direction := [3]sim.Real{next(&seed, -0.3, 0.3), next(&seed, -0.3, 0.3), -1}
 		hit, found := sim.ground_hit(level, start, direction, 10)
 		nearest: Maybe(sim.Ground_Hit)
 		for &triangle in triangles {

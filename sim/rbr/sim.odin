@@ -5,9 +5,9 @@ package sim
 // One car, as its data files give it.
 Car :: struct {
 	body:            Body,
-	drag_area:       f32, // m2, drag coefficient times frontal area
-	front_anti_roll: f32, // N/m, the front bar's stiffness
-	rear_anti_roll:  f32,
+	drag_area:       Real, // m2, drag coefficient times frontal area
+	front_anti_roll: Real, // N/m, the front bar's stiffness
+	rear_anti_roll:  Real,
 	steering:        Steering,
 	wheels:          [Corner]Wheel,
 	drivetrain:      Drivetrain,
@@ -20,11 +20,11 @@ Car :: struct {
 }
 
 Controls :: struct {
-	steering:  f32, // -1 left .. 1 right
-	throttle:  f32, // 0 .. 1
-	brake:     f32,
-	handbrake: f32,
-	clutch:    f32,
+	steering:  Real, // -1 left .. 1 right
+	throttle:  Real, // 0 .. 1
+	brake:     Real,
+	handbrake: Real,
+	clutch:    Real,
 	gear:      Gear_Change,
 }
 

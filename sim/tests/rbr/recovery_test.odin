@@ -5,7 +5,7 @@ import "core:math/linalg"
 import "core:testing"
 import sim "../../rbr"
 
-RECOVERY_STEP :: f32(1.0 / 256)
+RECOVERY_STEP :: sim.Real(1.0 / 256)
 
 @(test)
 respawn_waits_then_parks :: proc(test: ^testing.T) {
@@ -63,20 +63,20 @@ new_car_starts_parked_for_the_hold :: proc(test: ^testing.T) {
 @(test)
 placed_car_faces_along_the_road_above_it :: proc(test: ^testing.T) {
 	line := straight_route()
-	position, orientation := sim.place_car(line[:], 3.5, [3]f32{7, 0, 1}, false)
-	testing.expect_value(test, position, [3]f32{7, 0, 1.4})
-	forward := linalg.quaternion_mul_vector3(orientation, [3]f32{0, -1, 0})
-	up := linalg.quaternion_mul_vector3(orientation, [3]f32{0, 0, 1})
+	position, orientation := sim.place_car(line[:], 3.5, [3]sim.Real{7, 0, 1}, false)
+	testing.expect_value(test, position, [3]sim.Real{7, 0, 1.4})
+	forward := linalg.quaternion_mul_vector3(orientation, [3]sim.Real{0, -1, 0})
+	up := linalg.quaternion_mul_vector3(orientation, [3]sim.Real{0, 0, 1})
 	testing.expect(test, linalg.length(forward - {1, 0, 0}) < 1e-5)
 	testing.expect(test, linalg.length(up - {0, 0, 1}) < 1e-5)
 
 	on_line, _ := sim.place_car(line[:], 3.5, nil, false)
-	testing.expect_value(test, on_line, [3]f32{7, 0, 0.4})
+	testing.expect_value(test, on_line, [3]sim.Real{7, 0, 0.4})
 
-	tilted_position, tilted := sim.place_car(line[:], 3.5, [3]f32{7, 0, 1}, true)
-	testing.expect_value(test, tilted_position, [3]f32{7, 0, 1.8})
-	roll := math.acos(linalg.dot(linalg.quaternion_mul_vector3(tilted, [3]f32{0, 0, 1}), [3]f32{0, 0, 1}))
-	testing.expect(test, abs(roll - 2 * math.atan(f32(sim.TILT))) < 1e-4)
+	tilted_position, tilted := sim.place_car(line[:], 3.5, [3]sim.Real{7, 0, 1}, true)
+	testing.expect_value(test, tilted_position, [3]sim.Real{7, 0, 1.8})
+	roll := math.acos(linalg.dot(linalg.quaternion_mul_vector3(tilted, [3]sim.Real{0, 0, 1}), [3]sim.Real{0, 0, 1}))
+	testing.expect(test, abs(roll - 2 * math.atan(sim.Real(sim.TILT))) < 1e-4)
 }
 
 // A respawn looks down from 10 m above the route for the stage's own ground: a bridge over the point wins over the
@@ -84,14 +84,14 @@ placed_car_faces_along_the_road_above_it :: proc(test: ^testing.T) {
 @(test)
 respawn_finds_the_stage_ground_from_above :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	flat :: proc(height: f32) -> sim.Ground_Triangle {
+	flat :: proc(height: sim.Real) -> sim.Ground_Triangle {
 		return {corners = {{-10, -10, height}, {10, -10, height}, {-10, 10, height}}}
 	}
 	ground := []sim.Ground_Triangle{flat(0), flat(5), flat(7)} // road, bridge, then a fixed prop's top
 	maps: [1]sim.Surface_Map
 	level := sim.Level{ground = ground, stage_ground = 2, ground_grid = sim.build_ground_grid(ground, context.temp_allocator), surface_maps = maps[:]}
-	testing.expect_value(test, sim.road_under(level, {-5, -5, 1}), [3]f32{-5, -5, 5})
+	testing.expect_value(test, sim.road_under(level, {-5, -5, 1}), [3]sim.Real{-5, -5, 5})
 	level.stage_ground = 1
-	testing.expect_value(test, sim.road_under(level, {-5, -5, 1}), [3]f32{-5, -5, 0})
+	testing.expect_value(test, sim.road_under(level, {-5, -5, 1}), [3]sim.Real{-5, -5, 0})
 	testing.expect_value(test, sim.road_under(level, {-5, -5, 30}), nil)
 }

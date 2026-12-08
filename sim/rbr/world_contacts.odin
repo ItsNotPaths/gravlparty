@@ -97,7 +97,7 @@ leave :: proc(sim: ^Sim, seat: int) -> bool {
 
 // The original gave a part torn off 1 kg m2 about every axis. The wheels stand on it.
 @(private = "file")
-part_model :: proc(mass: f32, hull: Hull, sleep: Maybe(Sleep_Rule)) -> gravlparty.Prop_Model {
+part_model :: proc(mass: Real, hull: Hull, sleep: Maybe(Sleep_Rule)) -> gravlparty.Prop_Model {
 	return {free_body_of(mass, 1, hull.points), settle_rule(sleep), true, false}
 }
 
@@ -125,7 +125,7 @@ prop_pose :: proc(link: World_Link, prop: int) -> Body_Pose {
 
 // One world step with every seated car where its own step left it: the solve of the cars, the ground and the props,
 // then the loose bodies. A host that rolls back would step the loose ones only on real steps.
-solve_world :: proc(link: ^World_Link, seats: ^[MOST_CARS]Maybe(Car_Seat), step: f32) {
+solve_world :: proc(link: ^World_Link, seats: ^[MOST_CARS]Maybe(Car_Seat), step: Real) {
 	for &held, seat in seats {
 		entry, joined := &held.?
 		if !joined do continue
@@ -169,7 +169,7 @@ read_world_hits :: proc(link: World_Link) -> (hits: World_Hits) {
 
 // The face under a wheel in the world, from start to end, front side only: the ground with its surfaces, or a prop
 // with its material; and how fast the face moves.
-world_cast :: proc(level: Level, link: World_Link, slot: u32, start, end: [3]f32) -> (nearest: Ground_Cast, velocity: [3]f32, found: bool) {
+world_cast :: proc(level: Level, link: World_Link, slot: u32, start, end: [3]Real) -> (nearest: Ground_Cast, velocity: [3]Real, found: bool) {
 	from, to := start, end
 	face: gravlparty.Cast
 	cast_ok := gravlparty.world_cast_for_slot(link.world, slot, &from, &to, &face, &found)
@@ -182,7 +182,7 @@ world_cast :: proc(level: Level, link: World_Link, slot: u32, start, end: [3]f32
 // The surfaces of what a cast or a touch met, at point: the ground's with their blend, a level prop's material, or the
 // level's body material for any other body, a car or a part torn off (the car's own slot is never met).
 @(private = "file")
-face_surfaces :: proc(level: Level, link: World_Link, on: gravlparty.Cast_On, index: u32, point: [3]f32) -> (surfaces: [2]u8, blend: f32) {
+face_surfaces :: proc(level: Level, link: World_Link, on: gravlparty.Cast_On, index: u32, point: [3]Real) -> (surfaces: [2]u8, blend: Real) {
 	prop := index
 	switch on {
 	case .Level:
@@ -221,7 +221,7 @@ hand_over_ground :: proc(link: ^World_Link, level: Level) -> bool {
 @(private = "file")
 world_surface :: proc(material: Material) -> gravlparty.Level_Surface {
 	friction := material.impact_friction_slow
-	softness := math.inf_f32(1) // rigid
+	softness := Real(math.inf_f64(1)) // rigid
 	if give, gives := material.response.(Give); gives do softness = give.stiffness * STEP_TIME
 	return {friction * friction, softness}
 }
@@ -235,7 +235,7 @@ hand_over_props :: proc(world: ^gravlparty.World, level: Level) -> bool {
 	placements := make([]gravlparty.Prop_Placement, len(level.props), context.temp_allocator)
 	for placed, index in level.props {
 		points := level.prop_shapes[placed.shape].hull.points
-		corners := make([][3]f32, len(points), context.temp_allocator)
+		corners := make([][3]Real, len(points), context.temp_allocator)
 		for point, corner in points do corners[corner] = placed.scale * point
 		prop_body := level.prop_bodies[placed.body]
 		models[index] = {free_body(prop_body.body, corners), settle_rule(prop_body.sleep), !prop_body.wheels_pass, prop_body.wheels_pass}
@@ -245,14 +245,14 @@ hand_over_props :: proc(world: ^gravlparty.World, level: Level) -> bool {
 }
 
 @(private = "file")
-free_body :: proc(body: Body, corners: [][3]f32) -> gravlparty.Free_Body {
-	inertia := [3]f32{1 / body.inverse_inertia[0, 0], 1 / body.inverse_inertia[1, 1], 1 / body.inverse_inertia[2, 2]}
+free_body :: proc(body: Body, corners: [][3]Real) -> gravlparty.Free_Body {
+	inertia := [3]Real{1 / body.inverse_inertia[0, 0], 1 / body.inverse_inertia[1, 1], 1 / body.inverse_inertia[2, 2]}
 	return free_body_of(1 / body.inverse_mass, inertia, corners)
 }
 
 // One convex piece of the corners; the world copies it.
 @(private = "file")
-free_body_of :: proc(mass: f32, inertia: [3]f32, corners: [][3]f32) -> gravlparty.Free_Body {
+free_body_of :: proc(mass: Real, inertia: [3]Real, corners: [][3]Real) -> gravlparty.Free_Body {
 	piece := new(gravlparty.Piece, context.temp_allocator)
 	piece^ = {raw_data(corners), u32(len(corners))}
 	return {mass, inertia, WORLD_HULL_MARGIN, WORLD_HULL_FRICTION, WORLD_HULL_SOFTNESS, WORLD_HULL_CRUSH_SPEED, piece, 1}
@@ -286,7 +286,7 @@ MOST_PART_TOUCHES :: 32 // a step, per part; the rest are not felt
 
 // Each swinging part meets the world where it hangs on the car: the ground, the props and the other bodies, never
 // its own car; its hinge takes each touch.
-touch_hinges :: proc(link: World_Link, level: Level, slot: u32, car: Car, state: ^Car_State, step: f32) {
+touch_hinges :: proc(link: World_Link, level: Level, slot: u32, car: Car, state: ^Car_State, step: Real) {
 	body := state.body
 	for hinge, part in car.hinges {
 		swing := &state.hinges[part]
@@ -331,7 +331,7 @@ slot_pose :: proc(link: World_Link, slot: u32) -> Body_Pose {
 
 // position and orientation in the car frame; spin in the world, besides the car's. false: no slot open
 @(private = "file")
-throw_part :: proc(world: ^gravlparty.World, prop: u32, car: Body_State, position: [3]f32, orientation: quaternion128, spin: [3]f32) -> bool {
+throw_part :: proc(world: ^gravlparty.World, prop: u32, car: Body_State, position: [3]Real, orientation: Quaternion, spin: [3]Real) -> bool {
 	thrown := Body_State {
 		position         = car.position + linalg.quaternion_mul_vector3(car.orientation, position),
 		orientation      = car.orientation * orientation,
@@ -381,17 +381,17 @@ world_state :: proc(body: Body_State) -> gravlparty.State {
 
 // The body's axes in the world, as rows: left, back, up.
 @(private = "file")
-axes_of :: proc(orientation: quaternion128) -> [3][3]f32 {
+axes_of :: proc(orientation: Quaternion) -> [3][3]Real {
 	return {
-		linalg.quaternion_mul_vector3(orientation, [3]f32{1, 0, 0}),
-		linalg.quaternion_mul_vector3(orientation, [3]f32{0, 1, 0}),
-		linalg.quaternion_mul_vector3(orientation, [3]f32{0, 0, 1}),
+		linalg.quaternion_mul_vector3(orientation, [3]Real{1, 0, 0}),
+		linalg.quaternion_mul_vector3(orientation, [3]Real{0, 1, 0}),
+		linalg.quaternion_mul_vector3(orientation, [3]Real{0, 0, 1}),
 	}
 }
 
 @(private = "file")
-orientation_of :: proc(axes: [3][3]f32) -> quaternion128 {
-	turn := matrix[3, 3]f32{
+orientation_of :: proc(axes: [3][3]Real) -> Quaternion {
+	turn := matrix[3, 3]Real{
 		axes[0].x, axes[1].x, axes[2].x,
 		axes[0].y, axes[1].y, axes[2].y,
 		axes[0].z, axes[1].z, axes[2].z,

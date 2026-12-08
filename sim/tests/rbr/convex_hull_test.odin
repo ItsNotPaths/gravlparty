@@ -5,11 +5,11 @@ import "core:testing"
 import sim "../../rbr"
 
 // A metre cube centred on its origin.
-CUBE_CORNERS := [?][3]f32{{-0.5, -0.5, -0.5}, {0.5, -0.5, -0.5}, {-0.5, 0.5, -0.5}, {0.5, 0.5, -0.5}, {-0.5, -0.5, 0.5}, {0.5, -0.5, 0.5}, {-0.5, 0.5, 0.5}, {0.5, 0.5, 0.5}}
+CUBE_CORNERS := [?][3]sim.Real{{-0.5, -0.5, -0.5}, {0.5, -0.5, -0.5}, {-0.5, 0.5, -0.5}, {0.5, 0.5, -0.5}, {-0.5, -0.5, 0.5}, {0.5, -0.5, 0.5}, {-0.5, 0.5, 0.5}, {0.5, 0.5, 0.5}}
 
 // A 2 m cube as a car's hull, moved by offset from the centre of gravity.
-cube_hull :: proc(test: ^testing.T, offset: [3]f32) -> sim.Hull {
-	corners: [8][3]f32
+cube_hull :: proc(test: ^testing.T, offset: [3]sim.Real) -> sim.Hull {
+	corners: [8][3]sim.Real
 	for &corner, index in corners do corner = 2 * CUBE_CORNERS[index] + offset
 	hull, problem := sim.convex_hull(corners[:], context.temp_allocator)
 	testing.expect_value(test, problem, "")
@@ -20,10 +20,10 @@ cube_hull :: proc(test: ^testing.T, offset: [3]f32) -> sim.Hull {
 convex_faces_wrap_the_points :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	// a cube with a point inside and one in the middle of a side: neither is a corner
-	points := [][3]f32{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}, {0, 0, 1}, {1, 0, 1}, {0, 1, 1}, {1, 1, 1}, {0.5, 0.5, 0.5}, {0.5, 0.5, 1}}
+	points := [][3]sim.Real{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}, {0, 0, 1}, {1, 0, 1}, {0, 1, 1}, {1, 1, 1}, {0.5, 0.5, 0.5}, {0.5, 0.5, 1}}
 	faces := sim.convex_faces(points, context.temp_allocator)
 	testing.expect_value(test, len(faces), 12)
-	area: f32
+	area: sim.Real
 	for face in faces {
 		a, b, c := points[face[0]], points[face[1]], points[face[2]]
 		normal := linalg.cross(b - a, c - a)
@@ -33,9 +33,9 @@ convex_faces_wrap_the_points :: proc(test: ^testing.T) {
 	}
 	testing.expect(test, abs(area - 6) < 1e-4)
 
-	flat := [][3]f32{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}}
+	flat := [][3]sim.Real{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}}
 	testing.expect_value(test, len(sim.convex_faces(flat, context.temp_allocator)), 0)
 	testing.expect_value(test, len(sim.convex_faces(points[:3], context.temp_allocator)), 0)
-	same := [][3]f32{{1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}}
+	same := [][3]sim.Real{{1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}}
 	testing.expect_value(test, len(sim.convex_faces(same, context.temp_allocator)), 0)
 }

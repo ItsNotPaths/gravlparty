@@ -20,9 +20,9 @@ Car_State :: struct {
 	mounts:            [Mounted_Part]Mount_State,
 	thrown_hinges:     [Hinged_Part]bool, // torn off and released into the world, as its seat's hinge_props
 	thrown_mounts:     [Mounted_Part]bool,
-	dirt:              f32, // 0 to DIRT_MOST, how muddy the paint looks; it only grows
+	dirt:              Real, // 0 to DIRT_MOST, how muddy the paint looks; it only grows
 	recovery:          Recovery_State,
-	progress:          f32, // along the route spline, as nearest_progress counts it
+	progress:          Real, // along the route spline, as nearest_progress counts it
 	triggers_overlapped: Overlaps, // at the last step
 	bounds_overlapped: Overlaps,
 	ground_distance:   f64, // m the body has moved over the ground, respawns not counted; never reset
@@ -44,7 +44,7 @@ DIRT_PER_SOIL :: 0.01 // per m2/s of thrown soil from one tyre, each step
 DIRT_MOST :: 0.9
 
 // A sound car standing at a place, engine idling, in the start hold, under the game's damage setting.
-rest_car :: proc(car: Car, damage_mode: Damage_Mode, position: [3]f32, orientation: quaternion128) -> (state: Car_State) {
+rest_car :: proc(car: Car, damage_mode: Damage_Mode, position: [3]Real, orientation: Quaternion) -> (state: Car_State) {
 	state.body = {position = position, orientation = orientation}
 	for &wheel, corner in state.wheels {
 		tyre := &wheel.tyre
@@ -74,7 +74,7 @@ rest_car :: proc(car: Car, damage_mode: Damage_Mode, position: [3]f32, orientati
 // controls through the start hold, the steering and the control unit; the engine; the drivetrain against the tyres'
 // hold of the last step; each wheel on the ground; then the air, the soft triggers and the body's new velocity. The
 // wheels' forces reach the body in the same step. A car waiting frozen for its respawn does not move.
-step_car_to_solve :: proc(level: Level, link: World_Link, seat: int, entry: ^Car_Seat, controls: Controls, step: f32, events: ^Events) {
+step_car_to_solve :: proc(level: Level, link: World_Link, seat: int, entry: ^Car_Seat, controls: Controls, step: Real, events: ^Events) {
 	car, tyre, state, car_report := &entry.car, &entry.tyre, &entry.state, &entry.report
 	car_report^ = {given = controls}
 	// the respawn's wait runs every step
@@ -91,7 +91,7 @@ step_car_to_solve :: proc(level: Level, link: World_Link, seat: int, entry: ^Car
 	body := &state.body
 	to_world := body.orientation
 	to_car := conj(to_world)
-	forward := linalg.quaternion_mul_vector3(to_world, [3]f32{0, -1, 0})
+	forward := linalg.quaternion_mul_vector3(to_world, [3]Real{0, -1, 0})
 	road_speed := linalg.dot(body.velocity, forward)
 
 	pedals := Pedals{held.throttle, held.brake, held.handbrake, held.clutch}
@@ -106,13 +106,13 @@ step_car_to_solve :: proc(level: Level, link: World_Link, seat: int, entry: ^Car
 	drain_battery(&state.drivetrain_health, starter, wear, step)
 	if jolt, jolted := lock.?; jolted do wear_gear(&state.drivetrain_health, &state.drivetrain.wear_seed, jolt, wear)
 
-	bars: [Corner]f32
+	bars: [Corner]Real
 	front := anti_roll_forces(car.front_anti_roll, {bar_travel_of(car^, state, .Front_Left), bar_travel_of(car^, state, .Front_Right)})
 	rear := anti_roll_forces(car.rear_anti_roll, {bar_travel_of(car^, state, .Rear_Left), bar_travel_of(car^, state, .Rear_Right)})
 	bars = {.Front_Left = front[0], .Front_Right = front[1], .Rear_Left = rear[0], .Rear_Right = rear[1]}
 
-	force := [3]f32{0, 0, -GRAVITY / car.body.inverse_mass}
-	torque: [3]f32
+	force := [3]Real{0, 0, -GRAVITY / car.body.inverse_mass}
+	torque: [3]Real
 	for &wheel_state, corner in state.wheels {
 		wheel := car.wheels[corner]
 		pose := wheel_pose(wheel.suspension, state.corners[corner], wheel.spring_damper.platform_height, tyre.hub_offset, wheel_state.travel, state.steering.rack, wheel_state.angle)
@@ -147,7 +147,7 @@ step_car_to_solve :: proc(level: Level, link: World_Link, seat: int, entry: ^Car
 }
 
 // From the world's solve on: the solved motion, the hits' damage, the move; the loose parts; then the stage's bounds.
-step_car_from_solve :: proc(level: Level, link: ^World_Link, seat: int, entry: ^Car_Seat, hits: ^World_Hits, step: f32, events: ^Events) {
+step_car_from_solve :: proc(level: Level, link: ^World_Link, seat: int, entry: ^Car_Seat, hits: ^World_Hits, step: Real, events: ^Events) {
 	car, tyre, state, car_report := &entry.car, &entry.tyre, &entry.state, &entry.report
 	drive, driven := &car_report.driven.?
 	if !driven {
@@ -178,7 +178,7 @@ wheels_touching :: proc(drive: Drive_Report) -> (touching: int) {
 }
 
 @(private = "file")
-bar_travel_of :: proc(car: Car, state: ^Car_State, corner: Corner) -> f32 {
+bar_travel_of :: proc(car: Car, state: ^Car_State, corner: Corner) -> Real {
 	return bar_travel(car.wheels[corner].suspension, state.wheels[corner], state.corners[corner])
 }
 

@@ -25,7 +25,7 @@ flat_gravel :: proc() -> sim.Level {
 }
 
 // The made-up car at rest on its level, in seat 0 of a world of its own; end_sim after.
-made_up_sim :: proc(test: ^testing.T, level: sim.Level, position: [3]f32) -> ^sim.Sim {
+made_up_sim :: proc(test: ^testing.T, level: sim.Level, position: [3]sim.Real) -> ^sim.Sim {
 	car := made_up_car()
 	world, _ := seat_car(test, level, car^, sim.rest_car(car^, .Full, position, 1))
 	return world
@@ -47,7 +47,7 @@ seat_of :: proc(world: ^sim.Sim, index: int) -> ^sim.Car_Seat {
 }
 
 // Drives the car from state on flat gravel in a world of its own, then takes the state back; the last step's report.
-drive :: proc(test: ^testing.T, car: ^sim.Car, state: ^sim.Car_State, controls: sim.Controls, seconds: f32) -> (report: sim.Car_Report) {
+drive :: proc(test: ^testing.T, car: ^sim.Car, state: ^sim.Car_State, controls: sim.Controls, seconds: sim.Real) -> (report: sim.Car_Report) {
 	world, seated := seat_car(test, flat_gravel(), car^, state^)
 	if !seated do return
 	defer sim.end_sim(world, context.temp_allocator)
@@ -71,7 +71,7 @@ car_settles_drives_and_stops_on_flat_gravel :: proc(test: ^testing.T) {
 	// a gear selected every step would keep cutting half the cylinders
 	drive(test, car, &state, {gear = sim.Select_Gear{sim.Forward_Gear{0}}}, sim.STEP_TIME)
 	drive(test, car, &state, {throttle = 1}, 3)
-	forward := linalg.quaternion_mul_vector3(state.body.orientation, [3]f32{0, -1, 0})
+	forward := linalg.quaternion_mul_vector3(state.body.orientation, [3]sim.Real{0, -1, 0})
 	speed := linalg.dot(state.body.velocity, forward)
 	testing.expectf(test, speed > 5, "after 3 s of throttle: %v m/s", speed)
 

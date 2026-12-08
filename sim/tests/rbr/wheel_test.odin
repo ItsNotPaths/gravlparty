@@ -48,12 +48,12 @@ GRAVEL_SPRINGS :: sim.Spring_Damper {
 
 REST_TRAVEL :: 0.25
 
-pose_at :: proc(travel, rack: f32, damage := sim.Corner_Damage{}, angle: f32 = 0) -> sim.Wheel_Pose {
+pose_at :: proc(travel, rack: sim.Real, damage := sim.Corner_Damage{}, angle: sim.Real = 0) -> sim.Wheel_Pose {
 	return sim.wheel_pose(FRONT_LEFT, damage, GRAVEL_SPRINGS.platform_height, 0, travel, rack, angle)
 }
 
 // every link keeps its length: the wishbone about its hinge, the strut to the top mount, the rod to the rack
-holds_its_links :: proc(test: ^testing.T, pose: sim.Wheel_Pose, travel, rack: f32) {
+holds_its_links :: proc(test: ^testing.T, pose: sim.Wheel_Pose, travel, rack: sim.Real) {
 	arm := pose.joint - FRONT_LEFT.joint_mount
 	testing.expect_value(test, math.round(linalg.length(arm) * 1e4), 3300)
 	testing.expect(test, abs(linalg.dot(arm, FRONT_LEFT.joint_axis)) < 1e-4, "the wishbone left its hinge plane")
@@ -83,9 +83,9 @@ strut_stands_the_wheel_up :: proc(test: ^testing.T) {
 // across the travel and the rack every link holds; more travel lowers the hub, the rack turns the wheel both ways
 @(test)
 links_hold_through_travel_and_steering :: proc(test: ^testing.T) {
-	last_height: f32 = 1e9
-	for travel: f32 = 0.16; travel <= 0.40; travel += 0.02 {
-		for rack: f32 = -0.03; rack <= 0.031; rack += 0.01 do holds_its_links(test, pose_at(travel, rack), travel, rack)
+	last_height: sim.Real = 1e9
+	for travel: sim.Real = 0.16; travel <= 0.40; travel += 0.02 {
+		for rack: sim.Real = -0.03; rack <= 0.031; rack += 0.01 do holds_its_links(test, pose_at(travel, rack), travel, rack)
 		height := pose_at(travel, 0).hub.z
 		testing.expect(test, height < last_height, "more travel did not lower the hub")
 		last_height = height
@@ -103,12 +103,12 @@ links_hold_through_travel_and_steering :: proc(test: ^testing.T) {
 // rack turns has none
 @(test)
 steering_ratio_matches_the_carriers_turn :: proc(test: ^testing.T) {
-	for rack in ([?]f32{-0.03, 0, 0.03}) {
+	for rack in ([?]sim.Real{-0.03, 0, 0.03}) {
 		RACK_STEP :: 1e-4
 		before, after := pose_at(REST_TRAVEL, rack - RACK_STEP), pose_at(REST_TRAVEL, rack + RACK_STEP)
 		turn := after.carrier * linalg.transpose(before.carrier)
 		// the turn's angle about the axis, from its skew part
-		skew := [3]f32{turn[2, 1] - turn[1, 2], turn[0, 2] - turn[2, 0], turn[1, 0] - turn[0, 1]} / 2
+		skew := [3]sim.Real{turn[2, 1] - turn[1, 2], turn[0, 2] - turn[2, 0], turn[1, 0] - turn[0, 1]} / 2
 		measured := linalg.dot(skew, pose_at(REST_TRAVEL, rack).steering_axis) / (2 * RACK_STEP)
 		ratio := pose_at(REST_TRAVEL, rack).steering_ratio
 		testing.expectf(test, abs(ratio) > 1 && abs(measured - ratio) < 0.01 * abs(ratio), "at rack %v: ratio %v, the carrier turned %v", rack, ratio, measured)
@@ -131,8 +131,8 @@ bent_hub_wobbles :: proc(test: ^testing.T) {
 
 @(test)
 anti_roll_bar_levels_the_axle :: proc(test: ^testing.T) {
-	testing.expect_value(test, sim.anti_roll_forces(20000, {0.25, 0.25}), [2]f32{0, 0})
-	testing.expect_value(test, sim.anti_roll_forces(20000, {0.5, 0.25}), [2]f32{-5000, 5000})
+	testing.expect_value(test, sim.anti_roll_forces(20000, {0.25, 0.25}), [2]sim.Real{0, 0})
+	testing.expect_value(test, sim.anti_roll_forces(20000, {0.5, 0.25}), [2]sim.Real{-5000, 5000})
 }
 
 lifted :: proc() -> (sim.Wheel, sim.Wheel_State) {
@@ -155,7 +155,7 @@ travel_stops_past_the_rubbers :: proc(test: ^testing.T) {
 // the car feels the spinning wheel: its drive torque back about the axle, and a gyroscopic twist when it turns
 @(test)
 car_feels_the_spinning_wheel :: proc(test: ^testing.T) {
-	moment :: proc(input: sim.Wheel_Input) -> [3]f32 {
+	moment :: proc(input: sim.Wheel_Input) -> [3]sim.Real {
 		wheel, state := lifted()
 		return sim.update_wheel(wheel, TARMAC, &state, pose_at(REST_TRAVEL, 0), nil, input, 0.0025).moment
 	}
@@ -164,7 +164,7 @@ car_feels_the_spinning_wheel :: proc(test: ^testing.T) {
 	driven := moment({spin = 50, drive_torque = 1000})
 	testing.expect(test, linalg.length(driven - still + 700 * pose.axle) < 1e-2, "the drive reaction is not 0.7 of the torque")
 
-	yaw := [3]f32{0, 0, 1}
+	yaw := [3]sim.Real{0, 0, 1}
 	turning := moment({spin = 50, car_spin = yaw})
 	expected := -0.14 * 50 * linalg.cross(yaw, pose.axle)
 	testing.expect(test, linalg.length(turning - still - expected) < 1e-3, "no gyroscopic twist")
@@ -176,7 +176,7 @@ wheel_turn_stays_within_a_turn :: proc(test: ^testing.T) {
 	wheel, state := lifted()
 	for _ in 0 ..< 1000 do sim.update_wheel(wheel, TARMAC, &state, pose_at(state.travel, 0), nil, {spin = -90}, 0.0025)
 	testing.expect(test, abs(state.angle) < math.TAU, "the angle left the turn")
-	testing.expect(test, abs(math.cos(state.angle) - math.cos(f32(-225))) < 1e-2 && abs(math.sin(state.angle) - math.sin(f32(-225))) < 1e-2, "the angle lost its place")
+	testing.expect(test, abs(math.cos(state.angle) - math.cos(sim.Real(-225))) < 1e-2 && abs(math.sin(state.angle) - math.sin(sim.Real(-225))) < 1e-2, "the angle lost its place")
 }
 
 GRAVEL :: sim.Material {
@@ -207,7 +207,7 @@ ground_blend_ends_are_one_surface :: proc(test: ^testing.T) {
 	testing.expect_value(test, all_gravel.rolling_resistance, 0.02)
 	testing.expect(test, abs(sim.blend_ground(tyre, 0, GRAVEL, TARMAC_ROAD, 1).static_friction - 1.32) < 1e-6, "the far end is not tarmac")
 
-	spot := [2]f32{0.3, 1.7}
+	spot := [2]sim.Real{0.3, 1.7}
 	hard, soil := sim.soil_height(GRAVEL, TARMAC_ROAD, 0, spot)
 	testing.expect_value(test, hard, sim.bump_height({amplitude = 0.004, wavelength = 0.35}, spot) - 0.01)
 	testing.expect_value(test, soil, hard + 0.01)

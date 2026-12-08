@@ -33,7 +33,7 @@ Gear :: union #no_nil {
 
 // plates that hold the two outputs together up to a torque, which the control unit scales
 Plate_Differential :: struct {
-	max_torque: f32, // N m at full lock
+	max_torque: Real, // N m at full lock
 }
 Locked_Differential :: struct {}
 Open_Differential :: struct {}
@@ -50,42 +50,42 @@ Differential_Position :: enum {
 }
 
 Brake :: struct {
-	foot_pressure:      f32, // Pa at full pedal
-	handbrake_pressure: f32, // Pa at full lever
-	piston_area:        f32, // m2
-	radius:             f32, // m, effective
+	foot_pressure:      Real, // Pa at full pedal
+	handbrake_pressure: Real, // Pa at full lever
+	piston_area:        Real, // m2
+	radius:             Real, // m, effective
 	// pad on disc; the original tracked disc heat for a fade curve, then reset the disc to 500 K every step,
 	// so RBR's brakes always gripped at that temperature's 0.398
-	friction:           f32,
+	friction:           Real,
 }
 
 Drivetrain :: struct {
 	driven:         [Axle]bool, // the axles the gearbox turns; both through the centre differential
-	reverse:        f32, // gearbox ratio, negative
-	forward:        [MAX_FORWARD_GEARS]f32,
+	reverse:        Real, // gearbox ratio, negative
+	forward:        [MAX_FORWARD_GEARS]Real,
 	forward_gears:  int,
-	final_ratio:    f32, // final drive over the drop gear
+	final_ratio:    Real, // final drive over the drop gear
 	// kg m2, the gearbox input shaft; RBR's 0.1 is heavy for one, see sync_input_shaft
-	input_inertia:  f32,
-	output_inertia: f32, // kg m2, the gearbox output shaft
-	carrier_inertia:   f32, // kg m2, each differential's carrier; RBR's data has none
-	side_gear_inertia: f32, // kg m2, each differential side gear; RBR's data has none
+	input_inertia:  Real,
+	output_inertia: Real, // kg m2, the gearbox output shaft
+	carrier_inertia:   Real, // kg m2, each differential's carrier; RBR's data has none
+	side_gear_inertia: Real, // kg m2, each differential side gear; RBR's data has none
 	// kg m2 each; the original never read the car's WheelInertia (2.0) and spun every wheel at 1.0
-	wheel_inertia:  f32,
-	clutch:         f32, // N m the clutch holds with the pedal up
+	wheel_inertia:  Real,
+	clutch:         Real, // N m the clutch holds with the pedal up
 	// N m through the clutch a gear holds, against the engine braking and driving; past them it jumps out
-	gear_torque_least: f32,
-	gear_torque_most:  f32,
-	shift_out:      f32, // s from the start of a shift until the old gear is out
-	shift_in:       f32, // s until the new one is in
+	gear_torque_least: Real,
+	gear_torque_most:  Real,
+	shift_out:      Real, // s from the start of a shift until the old gear is out
+	shift_in:       Real, // s until the new one is in
 	differentials:  [Differential_Position]Differential,
 	brakes:         [Corner]Brake,
-	starter:        f32, // N m
+	starter:        Real, // N m
 }
 
 Shift :: struct {
 	to:   Gear,
-	time: f32, // s since it began
+	time: Real, // s since it began
 }
 
 // the parts that spin, each in its own rad/s, forward positive
@@ -142,38 +142,38 @@ DIFFERENTIAL_SIDES := [Differential_Position][2]Part {
 }
 
 Drivetrain_State :: struct {
-	speeds:             [Part]f32, // rad/s
+	speeds:             [Part]Real, // rad/s
 	gear:               Gear, // engaged; neutral between gears
 	shift:              Maybe(Shift),
-	last_engine_torque: f32, // N m, for the two step mean
+	last_engine_torque: Real, // N m, for the two step mean
 	clutch_slipping:    bool,
 	wear_seed:          u32, // the original's generator for gear wear
 }
 
 Drivetrain_Controls :: struct {
-	clutch:    f32, // pedal, 0 up to 1 down
-	brake:     f32, // 0 to 1
-	handbrake: f32, // 0 to 1
+	clutch:    Real, // pedal, 0 up to 1 down
+	brake:     Real, // 0 to 1
+	handbrake: Real, // 0 to 1
 	gear:      Gear, // wanted
 	starter:   bool,
-	locks:     [Differential_Position]f32, // 0 to 1, the control unit's plate pressure
+	locks:     [Differential_Position]Real, // 0 to 1, the control unit's plate pressure
 }
 
 Drivetrain_Health :: struct {
-	clutch:  f32, // 1 sound, 0 burnt out
+	clutch:  Real, // 1 sound, 0 burnt out
 	brakes:  bool,
 	starter: bool,
-	battery: f32, // 0 to 1
-	gears:   f32, // 1 sound; the share of their torque limits the gears still hold
-	gear_wear: [GEAR_SLOTS]f32, // 1 sound; each gear's own share, worn as it goes in
+	battery: Real, // 0 to 1
+	gears:   Real, // 1 sound; the share of their torque limits the gears still hold
+	gear_wear: [GEAR_SLOTS]Real, // 1 sound; each gear's own share, worn as it goes in
 	gearbox: bool, // shifts; broken, the gear in stays in and one out stays out
 	broken_half_shafts: bit_set[Corner], // the wheel rolls free of its side gear
 }
 
 // what each wheel's tyre does to its spin this step
 Wheel_Drag :: struct {
-	spin_torque: f32, // N m, speeding the spin up
-	hold_torque: f32, // N m the standing patch resists turning with
+	spin_torque: Real, // N m, speeding the spin up
+	hold_torque: Real, // N m the standing patch resists turning with
 }
 
 // The original took 1.05 of the engine's torque, with no reason given, averaged over the last two steps.
@@ -194,14 +194,14 @@ GRIP_TOLERANCE :: 1e-3
 // a row the solve holds at no relative speed, rigid or up to a torque
 Rigid :: struct {}
 Capped :: struct {
-	limit: f32, // N m
+	limit: Real, // N m
 }
 Hold :: union #no_nil {
 	Rigid,
 	Capped,
 }
 Link :: struct {
-	row:  [Part]f32,
+	row:  [Part]Real,
 	hold: Hold,
 }
 // clutch, gear, final drive, three differential means and plates, four half shafts and brakes
@@ -211,13 +211,13 @@ Links :: struct {
 	count: int,
 }
 
-add_link :: proc(links: ^Links, row: [Part]f32, hold: Hold) {
+add_link :: proc(links: ^Links, row: [Part]Real, hold: Hold) {
 	links.items[links.count] = {row, hold}
 	links.count += 1
 }
 
 // standing in neutral, the clutch in and the gearbox's input shaft turning with the engine
-rest_drivetrain :: proc(engine_speed: f32) -> Drivetrain_State {
+rest_drivetrain :: proc(engine_speed: Real) -> Drivetrain_State {
 	return {speeds = #partial {.Engine = engine_speed, .Input = engine_speed}, gear = Neutral{}, wear_seed = WEAR_SEED}
 }
 
@@ -228,7 +228,7 @@ WEAR_SCALE :: 0.0005
 // a gear taking a jolt: going in, or the clutch gripping again
 Gear_Lock :: struct {
 	slot:    int,
-	impulse: f32, // N s
+	impulse: Real, // N s
 }
 
 gear_slot :: proc(gear: Gear) -> (slot: int, has_slot: bool) {
@@ -244,14 +244,14 @@ gear_slot :: proc(gear: Gear) -> (slot: int, has_slot: bool) {
 }
 
 // The gear loses the square of its jolt times a draw of 0 to 1, scaled by the damage setting's wear.
-wear_gear :: proc(health: ^Drivetrain_Health, seed: ^u32, lock: Gear_Lock, wear: f32) {
+wear_gear :: proc(health: ^Drivetrain_Health, seed: ^u32, lock: Gear_Lock, wear: Real) {
 	seed^ = seed^ * 0x2000081 + 0xe623f41d
-	draw := f64(seed^ % 100001) * f64(f32(1e-5))
-	jolt := f64(abs(lock.impulse)) * f64(wear) * f64(f32(WEAR_SCALE))
-	health.gear_wear[lock.slot] = clamp(f32(f64(health.gear_wear[lock.slot]) - jolt * jolt * draw), 0, 1)
+	draw := f64(seed^ % 100001) * f64(Real(1e-5))
+	jolt := f64(abs(lock.impulse)) * f64(wear) * f64(Real(WEAR_SCALE))
+	health.gear_wear[lock.slot] = clamp(Real(f64(health.gear_wear[lock.slot]) - jolt * jolt * draw), 0, 1)
 }
 
-gear_ratio :: proc(drivetrain: Drivetrain, gear: Gear) -> (ratio: f32, engaged: bool) {
+gear_ratio :: proc(drivetrain: Drivetrain, gear: Gear) -> (ratio: Real, engaged: bool) {
 	switch selected in gear {
 	case Neutral:
 		return 0, false
@@ -266,7 +266,7 @@ gear_ratio :: proc(drivetrain: Drivetrain, gear: Gear) -> (ratio: f32, engaged: 
 
 // The old gear comes out partway into a shift and the new one goes in at its end; between them no torque passes.
 // The time is judged before this step adds to it, as in the original.
-shift_gears :: proc(drivetrain: Drivetrain, state: ^Drivetrain_State, wanted: Gear, step: f32) {
+shift_gears :: proc(drivetrain: Drivetrain, state: ^Drivetrain_State, wanted: Gear, step: Real) {
 	if _, shifting := state.shift.?; !shifting && wanted != state.gear do state.shift = Shift{}
 	shift, shifting := &state.shift.?
 	if !shifting do return
@@ -284,15 +284,15 @@ shift_gears :: proc(drivetrain: Drivetrain, state: ^Drivetrain_State, wanted: Ge
 // spun each wheel up, for the car's reaction, and a gear's jolt when one went in or the clutch gripped again.
 step_drivetrain :: proc(
 	drivetrain: Drivetrain,
-	engine_inertia: f32,
+	engine_inertia: Real,
 	state: ^Drivetrain_State,
 	controls: Drivetrain_Controls,
 	health: Drivetrain_Health,
 	wheels: [Corner]Wheel_Drag,
-	engine_torque: f32,
-	step: f32,
+	engine_torque: Real,
+	step: Real,
 ) -> (
-	spin_up: [Corner]f32,
+	spin_up: [Corner]Real,
 	lock: Maybe(Gear_Lock),
 ) {
 	before := state.gear
@@ -301,7 +301,7 @@ step_drivetrain :: proc(
 	inertia := part_inertia(drivetrain, engine_inertia)
 
 	torque := ENGINE_TORQUE_GAIN * engine_torque
-	forces: [Part]f32
+	forces: [Part]Real
 	forces[.Engine] = (torque + state.last_engine_torque) / 2 + drivetrain.starter * starter_share(state.speeds[.Engine], controls.starter, health)
 	state.last_engine_torque = torque
 	for wheel, corner in wheels do forces[WHEEL_PARTS[corner]] = wheel.spin_torque
@@ -338,7 +338,7 @@ step_drivetrain :: proc(
 		}
 		limit := wheels[corner].hold_torque
 		if health.brakes do limit += brake_torque(drivetrain.brakes[corner], controls.brake, controls.handbrake)
-		held: [Part]f32
+		held: [Part]Real
 		held[wheel] = 1
 		add_link(&links, held, Capped{limit})
 	}
@@ -366,14 +366,14 @@ step_drivetrain :: proc(
 }
 
 // a row holding the first part at the ratio times the second's speed
-geared_row :: proc(first: Part, second: Part, ratio: f32) -> (row: [Part]f32) {
+geared_row :: proc(first: Part, second: Part, ratio: Real) -> (row: [Part]Real) {
 	row[first] = 1
 	row[second] = -ratio
 	return row
 }
 
 // a row holding a differential's carrier at the mean of its two sides
-mean_row :: proc(carrier: Part, sides: [2]Part) -> (row: [Part]f32) {
+mean_row :: proc(carrier: Part, sides: [2]Part) -> (row: [Part]Real) {
 	row[carrier] = 1
 	row[sides[0]] = -0.5
 	row[sides[1]] = -0.5
@@ -386,11 +386,11 @@ mean_row :: proc(carrier: Part, sides: [2]Part) -> (row: [Part]f32) {
 // synchros the shaft kicks the wheels at every gear going in (to 18 rad/s at a launch) and the cars ran 20 m ahead of
 // RBR's in 4 s of scripted driving on every surface; a lighter shaft pulled harder in first instead. With this, 1 to
 // 2 m (rbr-native behave, against the old solve).
-sync_input_shaft :: proc(speeds: ^[Part]f32, ratio: f32) {
+sync_input_shaft :: proc(speeds: ^[Part]Real, ratio: Real) {
 	speeds[.Input] = ratio * speeds[.Output]
 }
 
-part_inertia :: proc(drivetrain: Drivetrain, engine_inertia: f32) -> (inertia: [Part]f32) {
+part_inertia :: proc(drivetrain: Drivetrain, engine_inertia: Real) -> (inertia: [Part]Real) {
 	inertia[.Engine] = engine_inertia
 	inertia[.Input] = drivetrain.input_inertia
 	inertia[.Output] = drivetrain.output_inertia
@@ -400,7 +400,7 @@ part_inertia :: proc(drivetrain: Drivetrain, engine_inertia: f32) -> (inertia: [
 	return inertia
 }
 
-wheel_spins :: proc(state: Drivetrain_State) -> (spins: [Corner]f32) {
+wheel_spins :: proc(state: Drivetrain_State) -> (spins: [Corner]Real) {
 	for part, corner in WHEEL_PARTS do spins[corner] = state.speeds[part]
 	return spins
 }
@@ -425,7 +425,7 @@ has_differential :: proc(driven: [Axle]bool, position: Differential_Position) ->
 }
 
 // rad/s the gearbox's output turns at, as a wheel's spin: its differential's carrier
-gearbox_speed :: proc(drivetrain: Drivetrain, state: Drivetrain_State) -> f32 {
+gearbox_speed :: proc(drivetrain: Drivetrain, state: Drivetrain_State) -> Real {
 	return state.speeds[CARRIER_PARTS[driving_differential(drivetrain.driven)]]
 }
 
@@ -439,18 +439,18 @@ Grip :: enum {
 // Each link's impulse this step, N s, applied to the speeds. Every link first grips. Each pass then changes the one
 // link most in the wrong: a gripping one pushing furthest past its torque slips at it, the way it was pushing; a
 // slipping one whose side overtakes the other grips again. One at a time, so the passes cannot go round in a ring.
-solve_links :: proc(links: Links, inertia: [Part]f32, speeds: ^[Part]f32, step: f32) -> (impulses: [MAX_LINKS]f32, grips: [MAX_LINKS]Grip) {
+solve_links :: proc(links: Links, inertia: [Part]Real, speeds: ^[Part]Real, step: Real) -> (impulses: [MAX_LINKS]Real, grips: [MAX_LINKS]Grip) {
 	free := speeds^
 	for _ in 0 ..< GRIP_PASSES {
 		impulses = solve_gripping(links, grips, inertia, free, step)
 		speeds^ = free
 		for index in 0 ..< links.count do apply_link_impulse(links.items[index].row, impulses[index], inertia, speeds)
 		worst: Maybe(int)
-		worst_wrong: f32 = GRIP_TOLERANCE
+		worst_wrong: Real = GRIP_TOLERANCE
 		for index in 0 ..< links.count {
 			capped, is_capped := links.items[index].hold.(Capped)
 			if !is_capped do continue
-			wrong: f32
+			wrong: Real
 			switch grips[index] {
 			case .Gripping:
 				wrong = (abs(impulses[index]) - capped.limit * step) * row_resistance(links.items[index].row, inertia)
@@ -474,7 +474,7 @@ solve_links :: proc(links: Links, inertia: [Part]f32, speeds: ^[Part]f32, step: 
 // The gripping links' impulses solved together so each holds its row at no speed, with the slipping ones at their
 // torque. A whisker added to each diagonal keeps links that repeat others, such as a
 // locked differential between two held wheels, from leaving the system singular.
-solve_gripping :: proc(links: Links, grips: [MAX_LINKS]Grip, inertia: [Part]f32, free: [Part]f32, step: f32) -> (impulses: [MAX_LINKS]f32) {
+solve_gripping :: proc(links: Links, grips: [MAX_LINKS]Grip, inertia: [Part]Real, free: [Part]Real, step: Real) -> (impulses: [MAX_LINKS]Real) {
 	speeds := free
 	for index in 0 ..< links.count {
 		if grips[index] == .Gripping do continue
@@ -500,7 +500,7 @@ solve_gripping :: proc(links: Links, grips: [MAX_LINKS]Grip, inertia: [Part]f32,
 		values[row_index] = -f64(row_speed(row, speeds))
 	}
 	solve_linear(&system, &values, count)
-	for row_index in 0 ..< count do impulses[gripping[row_index]] = f32(values[row_index])
+	for row_index in 0 ..< count do impulses[gripping[row_index]] = Real(values[row_index])
 	return impulses
 }
 
@@ -525,43 +525,43 @@ solve_linear :: proc(system: ^[MAX_LINKS][MAX_LINKS]f64, values: ^[MAX_LINKS]f64
 	}
 }
 
-apply_link_impulse :: proc(row: [Part]f32, impulse: f32, inertia: [Part]f32, speeds: ^[Part]f32) {
+apply_link_impulse :: proc(row: [Part]Real, impulse: Real, inertia: [Part]Real, speeds: ^[Part]Real) {
 	for value, part in row do speeds[part] += impulse * value / inertia[part]
 }
 
-row_speed :: proc(row: [Part]f32, speeds: [Part]f32) -> f32 {
-	sum: f32
+row_speed :: proc(row: [Part]Real, speeds: [Part]Real) -> Real {
+	sum: Real
 	for value, part in row do sum += value * speeds[part]
 	return sum
 }
 
 // rad/s a unit impulse along the row changes its speed by
-row_resistance :: proc(row: [Part]f32, inertia: [Part]f32) -> f32 {
-	sum: f32
+row_resistance :: proc(row: [Part]Real, inertia: [Part]Real) -> Real {
+	sum: Real
 	for value, part in row do sum += value * value / inertia[part]
 	return sum
 }
 
 // N m a differential's plates hold, which fade in with its carrier's speed
-plate_torque :: proc(plates: Plate_Differential, lock: f32, carrier_speed: f32) -> f32 {
+plate_torque :: proc(plates: Plate_Differential, lock: Real, carrier_speed: Real) -> Real {
 	fade := clamp((abs(carrier_speed) - PLATE_LOCK_FROM) / (PLATE_LOCK_FULL - PLATE_LOCK_FROM), 0, 1)
 	return plates.max_torque * lock * fade
 }
 
-brake_torque :: proc(brake: Brake, pedal: f32, lever: f32) -> f32 {
+brake_torque :: proc(brake: Brake, pedal: Real, lever: Real) -> Real {
 	pressure := brake.foot_pressure * pedal + brake.handbrake_pressure * lever
 	return brake.radius * brake.friction * brake.piston_area * pressure
 }
 
 // Share of the starter's torque turning the engine, which also drains the battery. The original gave the whole
 // battery's torque up to the first speed and dropped the battery above it.
-starter_share :: proc(engine_speed: f32, turning: bool, health: Drivetrain_Health) -> f32 {
+starter_share :: proc(engine_speed: Real, turning: bool, health: Drivetrain_Health) -> Real {
 	if !turning || !health.starter || engine_speed >= STARTER_CUT_SPEED do return 0
 	fade := clamp((STARTER_CUT_SPEED - engine_speed) / (STARTER_CUT_SPEED - STARTER_FULL_SPEED), 0, 1)
 	return health.battery * fade
 }
 
 // a full battery drains in 50 s of turning the starter, scaled by the damage setting's wear
-drain_battery :: proc(health: ^Drivetrain_Health, starter_share: f32, wear: f32, step: f32) {
+drain_battery :: proc(health: ^Drivetrain_Health, starter_share: Real, wear: Real, step: Real) {
 	health.battery -= BATTERY_DRAIN * wear * starter_share * step
 }

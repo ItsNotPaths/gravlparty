@@ -7,7 +7,7 @@ import "../libm"
 // (hole tyre :tags (physics chassis) :sev unchecked :needs (math surface)) ported in full; its forces checked against the original on hard and soft ground down to 1.5 m/s and cambered, its heat and cooling, and stopped while the patch holds; the yaw hold not; ledger: ledger/tyre.txt
 
 // the axis every load curve is sampled on, N
-TYRE_LOAD_AXIS :: [8]f32{0, 2000, 3000, 4000, 5000, 6000, 9000, 20000}
+TYRE_LOAD_AXIS :: [8]Real{0, 2000, 3000, 4000, 5000, 6000, 9000, 20000}
 
 // The tyre as the car files give it.
 // The seven tyres a stage picks from: dry, intermediate or wet on tarmac and gravel, one for snow.
@@ -24,37 +24,37 @@ Tyre_Type :: enum {
 Tyre_Set :: [Tyre_Type]Tyre
 
 Tyre :: struct {
-	cornering_stiffness:   [8]f32, // N per rad, over load
-	traction_stiffness:    [8]f32, // N per unit slip ratio, over load
-	cornering_grip:        [8]f32, // factor on the surface friction, over load
-	traction_grip:         [8]f32,
-	cornering_peak_slip:   [8]f32, // rad, over load
-	traction_peak_slip:    [8]f32, // slip ratio, over load
-	reference_friction:    f32, // 1 in every shipped car
-	lateral_stiffness:     f32, // N/m, the carcass holding the patch sideways
-	torsional_stiffness:   f32, // N m/rad, the carcass holding the patch from turning about the axle
-	pressure_stiffness:    [4]f32, // factor on both carcass stiffnesses and the slip stiffness, over pressure
-	rubber_grip:           [8]f32, // factor on grip, over rubber temperature
-	rubber_wear:           [8]f32, // wear rate, over rubber temperature
-	surface_grip:          [Surface_Kind]f32, // the tyre's grip on each kind of surface, dry
-	wet_slope:             [Surface_Kind]f32, // change in grip per unit of wetness away from what the tyre is for
-	worn_grip:             [Surface_Kind]f32, // grip of a fully worn tread, as a factor
-	wetness_design:        f32, // 0 dry tyre, 1 full wet
-	worn_wet_grip:         f32, // grip of a fully worn tread on a wet road, as a factor
-	tread_width:           f32, // m
-	carcass_radius:        f32, // m
-	carcass_width:         f32, // m
-	carcass_thickness:     f32, // m
-	tread_depth:           f32, // m, new
-	tread_coverage:        f32, // share of the patch that is tread, the rest groove
-	tread_elasticity:      f32, // Pa
-	vertical_stiffness:    f32, // N/m, the carcass's own, besides the air
-	pressure_ratio:        f32, // share of the air pressure the patch carries
-	full_deflection:       f32, // m of sideways patch deflection that counts as full, for the plough
-	hub_offset:            f32, // m the hub sits out along the axle from the strut's hub point
-	rim_floor:             f32, // m the hub never sits nearer the soil than: the rim stops the tyre
+	cornering_stiffness:   [8]Real, // N per rad, over load
+	traction_stiffness:    [8]Real, // N per unit slip ratio, over load
+	cornering_grip:        [8]Real, // factor on the surface friction, over load
+	traction_grip:         [8]Real,
+	cornering_peak_slip:   [8]Real, // rad, over load
+	traction_peak_slip:    [8]Real, // slip ratio, over load
+	reference_friction:    Real, // 1 in every shipped car
+	lateral_stiffness:     Real, // N/m, the carcass holding the patch sideways
+	torsional_stiffness:   Real, // N m/rad, the carcass holding the patch from turning about the axle
+	pressure_stiffness:    [4]Real, // factor on both carcass stiffnesses and the slip stiffness, over pressure
+	rubber_grip:           [8]Real, // factor on grip, over rubber temperature
+	rubber_wear:           [8]Real, // wear rate, over rubber temperature
+	surface_grip:          [Surface_Kind]Real, // the tyre's grip on each kind of surface, dry
+	wet_slope:             [Surface_Kind]Real, // change in grip per unit of wetness away from what the tyre is for
+	worn_grip:             [Surface_Kind]Real, // grip of a fully worn tread, as a factor
+	wetness_design:        Real, // 0 dry tyre, 1 full wet
+	worn_wet_grip:         Real, // grip of a fully worn tread on a wet road, as a factor
+	tread_width:           Real, // m
+	carcass_radius:        Real, // m
+	carcass_width:         Real, // m
+	carcass_thickness:     Real, // m
+	tread_depth:           Real, // m, new
+	tread_coverage:        Real, // share of the patch that is tread, the rest groove
+	tread_elasticity:      Real, // Pa
+	vertical_stiffness:    Real, // N/m, the carcass's own, besides the air
+	pressure_ratio:        Real, // share of the air pressure the patch carries
+	full_deflection:       Real, // m of sideways patch deflection that counts as full, for the plough
+	hub_offset:            Real, // m the hub sits out along the axle from the strut's hub point
+	rim_floor:             Real, // m the hub never sits nearer the soil than: the rim stops the tyre
 	// m, the same 0.315 for every tyre in the original, apart from the patch's own radius; the importer fills it
-	rolling_radius:        f32,
+	rolling_radius:        Real,
 	tread_rubber:          Thermal_Mass, // one of the eight tread zones
 	carcass:               Thermal_Mass,
 	rim:                   Thermal_Mass,
@@ -62,40 +62,40 @@ Tyre :: struct {
 
 // a lump the tyre's heat model moves heat in and out of
 Thermal_Mass :: struct {
-	mass:          f32, // kg
-	specific_heat: f32, // J/(kg K)
-	coupling:      f32, // how well it passes heat on, as a factor
+	mass:          Real, // kg
+	specific_heat: Real, // J/(kg K)
+	coupling:      Real, // how well it passes heat on, as a factor
 }
 
-TYRE_TEMPERATURE_AXIS :: [8]f32{273, 323, 353, 383, 403, 418, 453, 523} // K
-TYRE_PRESSURE_AXIS :: [4]f32{0, 150000, 300000, 500000} // Pa
-CONTACT_PRESSURE_AXIS :: [6]f32{50000, 80000, 100000, 130000, 150000, 200000} // Pa
+TYRE_TEMPERATURE_AXIS :: [8]Real{273, 323, 353, 383, 403, 418, 453, 523} // K
+TYRE_PRESSURE_AXIS :: [4]Real{0, 150000, 300000, 500000} // Pa
+CONTACT_PRESSURE_AXIS :: [6]Real{50000, 80000, 100000, 130000, 150000, 200000} // Pa
 // how fast a hot tread loses heat to the road, by how hard it presses on it
-ROAD_COOLING :: [6]f32{0.5, 0.8, 0.93, 1.05, 1.1, 1.2}
+ROAD_COOLING :: [6]Real{0.5, 0.8, 0.93, 1.05, 1.1, 1.2}
 // (hole world-tunables :tags (physics world) :sev tune) move to the stage's weather
 ROAD_TEMPERATURE :: 303.0 // K; the air is cooler, a road in the sun warmer
 AIR_TEMPERATURE :: 298.15 // K
 
 // One direction of the tyre's slip curve at the current load.
 Slip_Curve :: struct {
-	stiffness:  f32, // N per unit slip
-	peak_grip:  f32, // friction coefficient at the peak
-	slide_grip: f32, // friction coefficient once sliding
-	peak_slip:  f32,
-	end_slip:   f32, // where the falloff reaches slide grip
+	stiffness:  Real, // N per unit slip
+	peak_grip:  Real, // friction coefficient at the peak
+	slide_grip: Real, // friction coefficient once sliding
+	peak_slip:  Real,
+	end_slip:   Real, // where the falloff reaches slide grip
 }
 
 // how the falloff past the peak eases from peak grip to slide grip, over 0 to 1 of the way to the end slip
-FALLOFF :: [11]f32{1, 0.99, 0.96, 0.87, 0.7, 0.5, 0.35, 0.2, 0.1, 0.05, 0}
+FALLOFF :: [11]Real{1, 0.99, 0.96, 0.87, 0.7, 0.5, 0.35, 0.2, 0.1, 0.05, 0}
 
 Curve_Point :: struct {
-	grip:      f32, // friction coefficient
-	trail:     f32, // share of the half patch length the force acts behind the centre
-	slip_used: f32, // 0 to 1 up to the peak, 1 to 2 in the falloff, 2 sliding
+	grip:      Real, // friction coefficient
+	trail:     Real, // share of the half patch length the force acts behind the centre
+	slip_used: Real, // 0 to 1 up to the peak, 1 to 2 in the falloff, 2 sliding
 }
 
 // The grip at one slip. trail_start and trail_peak are the trail at zero slip and at the peak.
-sample_slip_curve :: proc(curve: Slip_Curve, slip, load, trail_start, trail_peak: f32) -> Curve_Point {
+sample_slip_curve :: proc(curve: Slip_Curve, slip, load, trail_start, trail_peak: Real) -> Curve_Point {
 	// the start slope, in units of peak grip per peak slip, is held to 1.2 to 3.6. Past 3 the cubic rises a
 	// little over the peak before it settles, as in the original.
 	least := 1.2 * curve.peak_grip * load / curve.stiffness
@@ -117,24 +117,24 @@ sample_slip_curve :: proc(curve: Slip_Curve, slip, load, trail_start, trail_peak
 
 // a table over 0 to 1 at even steps, lerped between them
 @(private = "file")
-sample_uniform :: proc(table: [$Count]f32, position: f32) -> f32 {
+sample_uniform :: proc(table: [$Count]Real, position: Real) -> Real {
 	scaled := position * (Count - 1)
 	index := min(int(scaled), Count - 2)
-	fraction := scaled - f32(index)
+	fraction := scaled - Real(index)
 	return fraction * table[index + 1] + (1 - fraction) * table[index]
 }
 
 // The tyre's contact frame: forward along the road under the wheel, lateral across it.
 Tyre_Frame :: struct {
-	lateral:        [3]f32,
-	forward:        [3]f32,
-	normal:         [3]f32,
-	camber:         f32, // minus the sine of the camber angle
-	camber_cosine:  f32,
+	lateral:        [3]Real,
+	forward:        [3]Real,
+	normal:         [3]Real,
+	camber:         Real, // minus the sine of the camber angle
+	camber_cosine:  Real,
 }
 
 // The frame from the ground normal and the wheel's axle; none when the wheel lies on its side.
-contact_frame :: proc(normal, axle: [3]f32) -> (frame: Tyre_Frame, upright: bool) {
+contact_frame :: proc(normal, axle: [3]Real) -> (frame: Tyre_Frame, upright: bool) {
 	forward := linalg.cross(normal, axle)
 	length := linalg.length(forward)
 	if length <= 0.1 do return
@@ -148,15 +148,15 @@ contact_frame :: proc(normal, axle: [3]f32) -> (frame: Tyre_Frame, upright: bool
 
 // The contact patch's motion, in the tyre's contact frame.
 Tyre_Motion :: struct {
-	lateral:    f32, // m/s
-	forward:    f32, // m/s
-	speed:      f32, // m/s, along the road
-	spin:       f32, // rad/s, negative when rolling forward
-	camber:     f32, // minus the sine of the camber angle
-	axle_speed: f32, // m/s, along the axle
+	lateral:    Real, // m/s
+	forward:    Real, // m/s
+	speed:      Real, // m/s, along the road
+	spin:       Real, // rad/s, negative when rolling forward
+	camber:     Real, // minus the sine of the camber angle
+	axle_speed: Real, // m/s, along the axle
 }
 
-tyre_motion :: proc(frame: Tyre_Frame, velocity, axle: [3]f32, spin: f32) -> Tyre_Motion {
+tyre_motion :: proc(frame: Tyre_Frame, velocity, axle: [3]Real, spin: Real) -> Tyre_Motion {
 	lateral := linalg.dot(frame.lateral, velocity)
 	forward := linalg.dot(frame.forward, velocity)
 	return {
@@ -171,19 +171,19 @@ tyre_motion :: proc(frame: Tyre_Frame, velocity, axle: [3]f32, spin: f32) -> Tyr
 
 // What the contact patch holds this step.
 Tyre_Contact :: struct {
-	load:             f32, // N
-	static_friction:  f32, // of the surface, after grip and sinking
-	kinetic_friction: f32,
-	stiffness_factor: f32, // from the tyre pressure
-	sink:             f32, // m into soft ground
-	patch_length:       f32, // m
-	plough:             f32, // N, soil pushed aside by a tyre sliding sideways through it
-	radius:             f32, // m, rolling
-	hub_height:         f32, // m above the ground
-	rolling_resistance: f32, // of the surface
-	water:              f32, // of the surface, 0 dry to 1
-	pressure:           f32, // Pa, the tread on the road
-	tread_area:         f32, // m2 of tread on the road
+	load:             Real, // N
+	static_friction:  Real, // of the surface, after grip and sinking
+	kinetic_friction: Real,
+	stiffness_factor: Real, // from the tyre pressure
+	sink:             Real, // m into soft ground
+	patch_length:       Real, // m
+	plough:             Real, // N, soil pushed aside by a tyre sliding sideways through it
+	radius:             Real, // m, rolling
+	hub_height:         Real, // m above the ground
+	rolling_resistance: Real, // of the surface
+	water:              Real, // of the surface, 0 dry to 1
+	pressure:           Real, // Pa, the tread on the road
+	tread_area:         Real, // m2 of tread on the road
 	zone:               int, // which of the eight tread zones touches, by wheel angle
 }
 
@@ -223,7 +223,7 @@ grip_at_load :: proc(tyre: Tyre, contact: Tyre_Contact, motion: Tyre_Motion) -> 
 
 // how the patch's slip velocity splits between sideways and forward; even when it barely slips
 @(private = "file")
-slip_shares :: proc(motion: Tyre_Motion, radius: f32) -> (sideways, forward: f32) {
+slip_shares :: proc(motion: Tyre_Motion, radius: Real) -> (sideways, forward: Real) {
 	slide_forward := motion.forward + radius * motion.spin
 	length := math.sqrt(motion.lateral * motion.lateral + slide_forward * slide_forward)
 	if length <= 0.001 do return 1, 1
@@ -231,9 +231,9 @@ slip_shares :: proc(motion: Tyre_Motion, radius: f32) -> (sideways, forward: f32
 }
 
 Tyre_Slip :: struct {
-	force:     [2]f32, // N, lateral and forward
-	trail:     f32, // m, behind the patch centre
-	slip_used: [2]f32, // lateral and forward, as Curve_Point.slip_used
+	force:     [2]Real, // N, lateral and forward
+	trail:     Real, // m, behind the patch centre
+	slip_used: [2]Real, // lateral and forward, as Curve_Point.slip_used
 }
 
 // The slip model: forces from slip angle and slip ratio on the two slip curves, sharing one friction circle.
@@ -241,12 +241,12 @@ Tyre_Slip :: struct {
 slip_forces :: proc(grip: Tyre_Grip, contact: Tyre_Contact, motion: Tyre_Motion) -> Tyre_Slip {
 	lateral, forward := grip.lateral, grip.forward
 	slip_angle := clamp(motion.lateral / motion.speed - 0.1 * motion.camber, -1, 1)
-	slip_ratio: f32 = 0
+	slip_ratio: Real = 0
 	if abs(motion.forward) > 0.001 do slip_ratio = -contact.radius * motion.spin / motion.forward - 1
-	travel: f32 = motion.forward < 0 ? -1 : 1
+	travel: Real = motion.forward < 0 ? -1 : 1
 
 	// braking falls off to slide grip at a locked wheel, whatever the curve's own end slip
-	braking_end: f32 = 1
+	braking_end: Real = 1
 	forward_end := slip_ratio < 0 ? braking_end : forward.end_slip
 
 	// each direction's slip, as a share of the way to its peak and end, shares one circle: the further one
@@ -278,28 +278,28 @@ slip_forces :: proc(grip: Tyre_Grip, contact: Tyre_Contact, motion: Tyre_Motion)
 }
 
 @(private = "file")
-slip_used :: proc(slip, peak_slip, end_slip: f32) -> f32 {
+slip_used :: proc(slip, peak_slip, end_slip: Real) -> Real {
 	if slip < peak_slip do return slip / peak_slip
 	if slip < end_slip do return 1 + (slip - peak_slip) / (end_slip - peak_slip)
 	return 2
 }
 
 @(private = "file")
-side_of :: proc(value: f32) -> f32 {
+side_of :: proc(value: Real) -> Real {
 	return value < 0 ? -1 : 1
 }
 
 // What the tyre keeps between steps.
 Tyre_State :: struct {
-	deflection:          [2]f32, // the patch held by the carcass: m sideways, rad about the axle
+	deflection:          [2]Real, // the patch held by the carcass: m sideways, rad about the axle
 	sliding:             bool, // the stopped patch has broken away
 	in_contact:          bool, // touched the ground last step
-	held_forward:        [3]f32, // the road direction a stopped tyre keeps
-	contact_speed:       f32, // m/s the patch last moved at over the ground; the breeze on the tread, kept in the air
-	tread_temperature:   [8]f32, // K, one per zone around the tyre
-	carcass_temperature: f32, // K
-	rim_temperature:     f32, // K
-	wear:                [8]f32, // 0 new to 1 bald, one per zone
+	held_forward:        [3]Real, // the road direction a stopped tyre keeps
+	contact_speed:       Real, // m/s the patch last moved at over the ground; the breeze on the tread, kept in the air
+	tread_temperature:   [8]Real, // K, one per zone around the tyre
+	carcass_temperature: Real, // K
+	rim_temperature:     Real, // K
+	wear:                [8]Real, // 0 new to 1 bald, one per zone
 	air:                 Gas, // the air inside: its pressure sets the stiffness
 	cooling_turn:        u32, // which zone cools this step, in turn
 	soil_bottomed:       bool, // the soil under the tread is pressed down to the hard ground; kept as the next step's guess
@@ -308,14 +308,14 @@ Tyre_State :: struct {
 
 // What the tyre gives the wheel, in its contact frame.
 Tyre_Output :: struct {
-	force:        [3]f32, // N: lateral, forward, normal
-	torque:       [3]f32, // N m: about lateral, forward, normal
-	spin_torque:    f32, // N m on the wheel's spin: the patch's twist and rolling resistance
-	rolling_torque: f32, // N m, the rolling resistance part of it
-	hold_torque:    f32, // N m the standing patch resists the wheel turning with, for the drivetrain's brakes
-	slip_used:      f32, // largest of the slip shares, 0 to 2, for wear
-	thrown_soil:    f32, // m2/s the spinning tread throws up out of soft ground, which dirties the car
-	swept_soil:     f32, // m2/s the patch pushes through soft ground, sideways and slipping either way; for the host's gravel noise
+	force:        [3]Real, // N: lateral, forward, normal
+	torque:       [3]Real, // N m: about lateral, forward, normal
+	spin_torque:    Real, // N m on the wheel's spin: the patch's twist and rolling resistance
+	rolling_torque: Real, // N m, the rolling resistance part of it
+	hold_torque:    Real, // N m the standing patch resists the wheel turning with, for the drivetrain's brakes
+	slip_used:      Real, // largest of the slip shares, 0 to 2, for wear
+	thrown_soil:    Real, // m2/s the spinning tread throws up out of soft ground, which dirties the car
+	swept_soil:     Real, // m2/s the patch pushes through soft ground, sideways and slipping either way; for the host's gravel noise
 }
 
 // N m of hold per N of load on a standing patch
@@ -323,7 +323,7 @@ PATCH_HOLD :: 0.1
 
 // The patch's forces this step. Below 1 m/s the static model holds the car, above 2 m/s the slip model drives it,
 // blended between.
-tyre_forces :: proc(tyre: Tyre, state: ^Tyre_State, frame: Tyre_Frame, motion: Tyre_Motion, contact: Tyre_Contact, step: f32) -> Tyre_Output {
+tyre_forces :: proc(tyre: Tyre, state: ^Tyre_State, frame: Tyre_Frame, motion: Tyre_Motion, contact: Tyre_Contact, step: Real) -> Tyre_Output {
 	slipping := clamp(motion.speed - 1, 0, 1)
 	holding := 1 - slipping
 	lateral_stiffness := tyre.lateral_stiffness * contact.stiffness_factor
@@ -332,14 +332,14 @@ tyre_forces :: proc(tyre: Tyre, state: ^Tyre_State, frame: Tyre_Frame, motion: T
 	spin_slip := -motion.forward / contact.radius - motion.spin
 
 	// the patch is carried along the axle, rolls back off a cambered wheel, and twists by the spin slip
-	camber_radius: f32 = abs(frame.camber) < 1e-4 ? 1e7 : contact.hub_height / frame.camber
+	camber_radius: Real = abs(frame.camber) < 1e-4 ? 1e7 : contact.hub_height / frame.camber
 	roll_off := (1 - libm.cos(motion.forward / camber_radius * step)) * camber_radius
 	state.deflection.x += motion.axle_speed * step - roll_off * (1 - frame.camber_cosine)
 	state.deflection.y -= spin_slip * step
 
-	slip_target, held_target: [2]f32
-	slip_used, held_used: f32
-	trail: f32
+	slip_target, held_target: [2]Real
+	slip_used, held_used: Real
+	trail: Real
 	if slipping > 0 {
 		slip := slip_forces(grip_at_load(tyre, contact, motion), contact, motion)
 		slip_target.x = limit_deflection(contact.plough + slip.force.x, frame.camber_cosine * lateral_stiffness, state.deflection.x)
@@ -390,7 +390,7 @@ lift_tyre :: proc(state: ^Tyre_State) {
 // The slip force the patch's spring may carry: kept while its pull is no stronger and the same way, trimmed to
 // the force when it pulls harder, let go when it pulls the other way.
 @(private = "file")
-limit_deflection :: proc(force, stiffness, deflection: f32) -> f32 {
+limit_deflection :: proc(force, stiffness, deflection: Real) -> Real {
 	pull := -stiffness * deflection
 	if force <= 0 {
 		if force <= pull do return pull > 0 ? 0 : deflection
@@ -404,15 +404,15 @@ limit_deflection :: proc(force, stiffness, deflection: f32) -> f32 {
 // kinetic grip until it pulls less than that. The original had the two limits the other way round, so between
 // them the patch could change state every step.
 @(private = "file")
-stick_or_slip :: proc(state: ^Tyre_State, contact: Tyre_Contact, lateral_stiffness, torsional_stiffness: f32) -> (target: [2]f32, slip_used: f32) {
-	pull := [2]f32{-lateral_stiffness * state.deflection.x, -torsional_stiffness * state.deflection.y / contact.radius}
+stick_or_slip :: proc(state: ^Tyre_State, contact: Tyre_Contact, lateral_stiffness, torsional_stiffness: Real) -> (target: [2]Real, slip_used: Real) {
+	pull := [2]Real{-lateral_stiffness * state.deflection.x, -torsional_stiffness * state.deflection.y / contact.radius}
 	size := pull.x * pull.x + pull.y * pull.y
 	limit := contact.load * (state.sliding ? contact.kinetic_friction : contact.static_friction)
 	if size <= limit * limit {
 		state.sliding = false
 		return state.deflection, 0
 	}
-	scale: f32 = 0
+	scale: Real = 0
 	if size > 1e-5 && contact.load > 0.001 do scale = min(contact.load * contact.kinetic_friction / math.sqrt(size), 1)
 	state.sliding = true
 	return state.deflection * scale, 2
@@ -421,7 +421,7 @@ stick_or_slip :: proc(state: ^Tyre_State, contact: Tyre_Contact, lateral_stiffne
 // A stopped tyre keeps the road direction it had, and twists back to it with a yaw torque, up to what the load
 // and grip allow. Moving lets it go. The original only let go of a twist one way; both ways here.
 @(private = "file")
-hold_heading :: proc(state: ^Tyre_State, frame: Tyre_Frame, motion: Tyre_Motion, contact: Tyre_Contact, holding, step: f32) -> f32 {
+hold_heading :: proc(state: ^Tyre_State, frame: Tyre_Frame, motion: Tyre_Motion, contact: Tyre_Contact, holding, step: Real) -> Real {
 	if holding == 0 || !state.in_contact {
 		state.held_forward = frame.forward
 		return 0
@@ -453,14 +453,14 @@ hold_heading :: proc(state: ^Tyre_State, frame: Tyre_Frame, motion: Tyre_Motion,
 }
 
 @(private = "file")
-sign_of :: proc(value: f32) -> f32 {
+sign_of :: proc(value: Real) -> Real {
 	if value > 0 do return 1
 	if value < 0 do return -1
 	return 0
 }
 
 // The tyre's grip on one kind of surface: wetness away from what the tyre is made for and tread wear take some away.
-surface_grip :: proc(tyre: Tyre, kind: Surface_Kind, water, wear: f32) -> f32 {
+surface_grip :: proc(tyre: Tyre, kind: Surface_Kind, water, wear: Real) -> Real {
 	grip := tyre.surface_grip[kind] + tyre.wet_slope[kind] * abs(tyre.wetness_design - water)
 	return grip * ((tyre.worn_grip[kind] - 1) * wear + 1)
 }
@@ -468,7 +468,7 @@ surface_grip :: proc(tyre: Tyre, kind: Surface_Kind, water, wear: f32) -> f32 {
 // How much of the surface's grip the rubber gives at its temperature, mostly the touching zone's; a worn tread
 // gives less on a wet road. Static and kinetic grip each take this once: the original took it twice on static
 // grip and never on kinetic, so a cold tyre lost peak grip squared and slid as well as a warm one.
-rubber_grip :: proc(tyre: Tyre, state: Tyre_State, zone: int, water: f32) -> f32 {
+rubber_grip :: proc(tyre: Tyre, state: Tyre_State, zone: int, water: Real) -> Real {
 	tread := sample_curve(TYRE_TEMPERATURE_AXIS, tyre.rubber_grip, state.tread_temperature[zone])
 	carcass := sample_curve(TYRE_TEMPERATURE_AXIS, tyre.rubber_grip, state.carcass_temperature)
 	grip := 0.6 * tread + 0.4 * carcass
@@ -477,13 +477,13 @@ rubber_grip :: proc(tyre: Tyre, state: Tyre_State, zone: int, water: f32) -> f32
 }
 
 // the air pressure's factor on the tyre's stiffnesses
-pressure_stiffness :: proc(tyre: Tyre, state: Tyre_State) -> f32 {
+pressure_stiffness :: proc(tyre: Tyre, state: Tyre_State) -> Real {
 	return sample_curve(TYRE_PRESSURE_AXIS, tyre.pressure_stiffness, state.air.pressure)
 }
 
 // The work of slipping heats the touching tread zone, the carcass and the rim; the tread loses heat to the road
 // and wears while it slides past its peak.
-heat_and_wear :: proc(tyre: Tyre, state: ^Tyre_State, motion: Tyre_Motion, contact: Tyre_Contact, output: Tyre_Output, step: f32) {
+heat_and_wear :: proc(tyre: Tyre, state: ^Tyre_State, motion: Tyre_Motion, contact: Tyre_Contact, output: Tyre_Output, step: Real) {
 	slip_speed := motion.forward + contact.radius * motion.spin
 	zone := contact.zone
 	tread := state.tread_temperature[zone]
@@ -514,7 +514,7 @@ heat_and_wear :: proc(tyre: Tyre, state: ^Tyre_State, motion: Tyre_Motion, conta
 
 // Every step, touching or not: the rim warms the carcass, the air inside and the air outside; one tread zone in
 // turn trades heat with the carcass and cools in the air, eight steps' worth at once.
-cool_tyre :: proc(tyre: Tyre, state: ^Tyre_State, step: f32) {
+cool_tyre :: proc(tyre: Tyre, state: ^Tyre_State, step: Real) {
 	side_area := tyre.tread_width * tyre.carcass_radius * 2 * math.PI
 	to_carcass := (state.rim_temperature - state.carcass_temperature) * 100 * tyre.carcass.coupling * side_area
 	to_inside := (state.rim_temperature - state.air.temperature) * 30 * 0.54
@@ -538,18 +538,18 @@ cool_tyre :: proc(tyre: Tyre, state: ^Tyre_State, step: f32) {
 }
 
 @(private = "file")
-add_heat :: proc(temperature: ^f32, lump: Thermal_Mass, heat: f32) {
+add_heat :: proc(temperature: ^Real, lump: Thermal_Mass, heat: Real) {
 	temperature^ += heat / (lump.mass * lump.specific_heat)
 }
 
 // What the wheel knows where the tyre meets the ground.
 Tyre_Touch :: struct {
-	normal:      [3]f32, // of the ground
-	axle:        [3]f32,
-	velocity:    [3]f32, // m/s, of the contact point
-	spin:        f32, // rad/s
-	hub_height:  f32, // m above the ground
-	wheel_angle: f32, // rad, within one turn either way
+	normal:      [3]Real, // of the ground
+	axle:        [3]Real,
+	velocity:    [3]Real, // m/s, of the contact point
+	spin:        Real, // rad/s
+	hub_height:  Real, // m above the ground
+	wheel_angle: Real, // rad, within one turn either way
 }
 
 // A pressed tyre's step, as it worked it out.
@@ -558,19 +558,19 @@ Tyre_Step :: struct {
 	motion:     Tyre_Motion,
 	contact:    Tyre_Contact,
 	output:     Tyre_Output,
-	slip_speed: f32, // m/s the patch slides along the road: 0 rolling free, against the travel in wheelspin, with it braking
-	slip_angle: f32, // rad from the tyre's heading to its travel, toward its lateral axis
+	slip_speed: Real, // m/s the patch slides along the road: 0 rolling free, against the travel in wheelspin, with it braking
+	slip_angle: Real, // rad from the tyre's heading to its travel, toward its lateral axis
 }
 
 // which of the eight tread zones touches the road, by the wheel's turn
-tread_zone :: proc(wheel_angle: f32) -> int {
+tread_zone :: proc(wheel_angle: Real) -> int {
 	return int((wheel_angle + 20 * math.PI) * (4 / math.PI)) & 7
 }
 
 // One step of the tyre on the ground, in the original's order: contact patch and load, the motion, the plough,
 // grip from the ground and the rubber's temperature, then the forces, heat and wear. A tyre off the ground lets its
 // patch go and gives nothing.
-update_tyre :: proc(tyre: Tyre, state: ^Tyre_State, ground: Ground, touch: Tyre_Touch, step: f32) -> Maybe(Tyre_Step) {
+update_tyre :: proc(tyre: Tyre, state: ^Tyre_State, ground: Ground, touch: Tyre_Touch, step: Real) -> Maybe(Tyre_Step) {
 	frame, upright := contact_frame(touch.normal, touch.axle)
 	zone := tread_zone(touch.wheel_angle)
 	patch, pressed := contact_patch(tyre, state, ground, touch.hub_height, zone)
@@ -590,7 +590,7 @@ update_tyre :: proc(tyre: Tyre, state: ^Tyre_State, ground: Ground, touch: Tyre_
 	// grip from the soil's top when barely sunk, the hard ground when sunk through; the rubber's temperature
 	// then scales both once
 	// the original left the share unclamped, past 1 or under 0 after a forced fourth solve
-	through: f32 = patch.on_soil ? clamp(patch.sink / ground.soil_thickness, 0, 1) : 1
+	through: Real = patch.on_soil ? clamp(patch.sink / ground.soil_thickness, 0, 1) : 1
 	grip := rubber_grip(tyre, state^, zone, ground.water)
 	contact := Tyre_Contact {
 		load               = load,
@@ -629,16 +629,16 @@ update_tyre :: proc(tyre: Tyre, state: ^Tyre_State, ground: Ground, touch: Tyre_
 // The patch the tyre presses on the ground, and how the compression shares out between the carcass, the tread
 // rubber and the soil.
 Tyre_Patch :: struct {
-	load:        f32, // N, the carcass force
-	tread_force: f32, // N, through the tread rubber
-	sink:        f32, // m, the soil under the tread
-	floor_sink:  f32, // m, the soil under the groove floor
-	length:      f32, // m
-	tread_area:  f32, // m2
+	load:        Real, // N, the carcass force
+	tread_force: Real, // N, through the tread rubber
+	sink:        Real, // m, the soil under the tread
+	floor_sink:  Real, // m, the soil under the groove floor
+	length:      Real, // m
+	tread_area:  Real, // m2
 	on_soil:     bool, // soft ground, where the soil cases apply
 }
 
-contact_patch :: proc(tyre: Tyre, state: ^Tyre_State, ground: Ground, hub_height: f32, zone: int) -> (patch: Tyre_Patch, pressed: bool) {
+contact_patch :: proc(tyre: Tyre, state: ^Tyre_State, ground: Ground, hub_height: Real, zone: int) -> (patch: Tyre_Patch, pressed: bool) {
 	tread_left := (1 - state.wear[zone]) * tyre.tread_depth
 	outer := tyre.carcass_radius + tread_left
 	compression := outer - hub_height
@@ -676,19 +676,19 @@ contact_patch :: proc(tyre: Tyre, state: ^Tyre_State, ground: Ground, hub_height
 
 @(private = "file")
 Carcass :: struct {
-	square: f32, // N/m2, negative
-	linear: f32, // N/m
+	square: Real, // N/m2, negative
+	linear: Real, // N/m
 }
 
 @(private = "file")
-carcass_force :: proc(carcass: Carcass, deflection: f32) -> f32 {
+carcass_force :: proc(carcass: Carcass, deflection: Real) -> Real {
 	return (carcass.square * deflection + carcass.linear) * deflection
 }
 
 // the smaller root of square x^2 + linear x - constant = 0; square is negative. A case with no real root solves
 // to the turning point, where the original took the root of a negative number.
 @(private = "file")
-smaller_root :: proc(square, linear, constant: f32) -> f32 {
+smaller_root :: proc(square, linear, constant: Real) -> Real {
 	half := 0.5 * linear / square
 	return -half - math.sqrt(max(half * half + constant / square, 0))
 }
@@ -698,7 +698,7 @@ smaller_root :: proc(square, linear, constant: f32) -> f32 {
 // assumption fails hands over to the case its result points to, at most four solves a step, the fourth kept
 // whatever it gives, as in the original.
 @(private = "file")
-sink_patch :: proc(patch: ^Tyre_Patch, state: ^Tyre_State, carcass: Carcass, rubber: f32, ground: Ground, area, compression, floor_depth: f32) {
+sink_patch :: proc(patch: ^Tyre_Patch, state: ^Tyre_State, carcass: Carcass, rubber: Real, ground: Ground, area, compression, floor_depth: Real) {
 	thickness := ground.soil_thickness
 	tread_soil := patch.tread_area / ground.sink_factor
 	floor_soil := (area - patch.tread_area) / ground.sink_factor
@@ -707,7 +707,7 @@ sink_patch :: proc(patch: ^Tyre_Patch, state: ^Tyre_State, carcass: Carcass, rub
 	for solve in 1 ..= 4 {
 		floor_linear := floor_down ? floor_soil : 0
 		floor_constant := floor_down ? floor_soil * floor_depth : 0
-		deflection: f32
+		deflection: Real
 		holds: bool
 		next_bottomed, next_floor_down: bool
 		if bottomed {

@@ -7,12 +7,12 @@ import "../libm"
 // car frame unless a field says world.
 Car_Report :: struct {
 	given:          Controls, // as the host sent them
-	ground_speed:   f32, // m/s, the body's over the ground
-	wheel_speed:    f32, // m/s at the gearbox: the wheels' mean spin times the rolling radius, wheelspin and all
-	local_velocity: [3]f32, // m/s
-	drift_angle:    f32, // rad from the car's heading to its travel over the ground, toward its left positive; near pi reversing
+	ground_speed:   Real, // m/s, the body's over the ground
+	wheel_speed:    Real, // m/s at the gearbox: the wheels' mean spin times the rolling radius, wheelspin and all
+	local_velocity: [3]Real, // m/s
+	drift_angle:    Real, // rad from the car's heading to its travel over the ground, toward its left positive; near pi reversing
 	engine_running: bool, // the smoothed engine speed above ENGINE_RUNNING
-	boost:          Maybe(f32), // Pa over the air outside; none without a turbo
+	boost:          Maybe(Real), // Pa over the air outside; none without a turbo
 	driven:         Maybe(Drive_Report), // none while the car waits frozen for its respawn
 }
 
@@ -20,14 +20,14 @@ Car_Report :: struct {
 Drive_Report :: struct {
 	held:          Controls, // after the start hold and the recovery
 	commands:      Control_Commands, // the control unit's: its throttle, the cylinders it fires, the drivetrain's
-	engine_torque: f32, // N m on the crank
-	starter:       f32, // share of the starter's torque turning the engine
-	blow_off:      Maybe(f32), // kg/s the turbo's blow-off valve vents after the step; none without a turbo
+	engine_torque: Real, // N m on the crank
+	starter:       Real, // share of the starter's torque turning the engine
+	blow_off:      Maybe(Real), // kg/s the turbo's blow-off valve vents after the step; none without a turbo
 	wheels:        [Corner]Wheel_Report,
-	air_force:     [3]f32, // N, world
-	air_torque:    [3]f32, // N m, world
-	soft_push:     [3]f32, // N, world
-	soft_torque:   [3]f32, // N m, world
+	air_force:     [3]Real, // N, world
+	air_torque:    [3]Real, // N m, world
+	soft_push:     [3]Real, // N, world
+	soft_torque:   [3]Real, // N m, world
 	hits:          Hit_List,
 	zone_hits:     Zone_Hit_List,
 }
@@ -35,8 +35,8 @@ Drive_Report :: struct {
 Wheel_Report :: struct {
 	pose:         Wheel_Pose,
 	contact:      Maybe(Wheel_Contact), // none when the search found no ground or prop
-	drive_torque: f32, // N m the drivetrain spun it up with
-	anti_roll:    f32, // N from its bar along the strut
+	drive_torque: Real, // N m the drivetrain spun it up with
+	anti_roll:    Real, // N from its bar along the strut
 	output:       Wheel_Output,
 }
 
@@ -63,10 +63,10 @@ Struck :: union #no_nil {
 // One world hit on the car's hull, world frame.
 Car_Hit :: struct {
 	struck:  Struck,
-	impulse: f32, // N s
-	speed:   f32, // m/s closing
-	point:   [3]f32,
-	normal:  [3]f32,
+	impulse: Real, // N s
+	speed:   Real, // m/s closing
+	point:   [3]Real,
+	normal:  [3]Real,
 }
 
 MOST_LISTED_HITS :: 32
@@ -90,7 +90,7 @@ list_hit :: proc(hits: ^Hit_List, hit: Car_Hit) {
 Zone_Hit :: struct {
 	part_zone: u8,
 	body_zone: u8,
-	impulse:   f32, // N s
+	impulse:   Real, // N s
 }
 
 MOST_ZONE_HITS :: 3 * MOST_WORLD_HITS // every hit a step's world reads back: on the level, on props, between bodies
@@ -107,7 +107,7 @@ list_zone_hit :: proc(hits: ^Zone_Hit_List, hit: Zone_Hit) {
 }
 
 // m/s at the gearbox
-wheel_road_speed :: proc(tyre: Tyre, drivetrain: Drivetrain, state: Drivetrain_State) -> f32 {
+wheel_road_speed :: proc(tyre: Tyre, drivetrain: Drivetrain, state: Drivetrain_State) -> Real {
 	return gearbox_speed(drivetrain, state) * tyre.rolling_radius
 }
 

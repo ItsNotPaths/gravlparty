@@ -4,46 +4,46 @@ package sim
 // crack when the charge pressure is more than a hot block can hold.
 
 Engine_Block :: struct {
-	mass:              f32, // kg
-	heat_capacity:     f32, // J/(kg K)
-	strength:          f32, // Pa of peak cylinder pressure it holds while cool
-	hot_strength:      f32, // Pa it holds when hot
-	strong_below:      f32, // K
-	weak_above:        f32, // K
-	seize_temperature: f32, // K above which it binds
-	seize_friction:    f32, // N m per K over it
+	mass:              Real, // kg
+	heat_capacity:     Real, // J/(kg K)
+	strength:          Real, // Pa of peak cylinder pressure it holds while cool
+	hot_strength:      Real, // Pa it holds when hot
+	strong_below:      Real, // K
+	weak_above:        Real, // K
+	seize_temperature: Real, // K above which it binds
+	seize_friction:    Real, // N m per K over it
 }
 
 Cooling :: struct {
-	block_to_coolant:   f32, // W/K
-	jacket:             f32, // kg of coolant the engine holds
-	radiator:           f32, // kg the radiator holds at most
-	radiator_start:     f32, // kg in the radiator at the start
-	radiator_full:      f32, // kg from which the radiator cools fully
-	radiator_dry:       f32, // kg below which it no longer cools
-	radiator_standing:  f32, // W/K with no air through it
-	radiator_per_speed: f32, // W/K per m/s of air
-	circulation:        f32, // kg/s the pump moves once the thermostat opens
-	thermostat:         f32, // K
+	block_to_coolant:   Real, // W/K
+	jacket:             Real, // kg of coolant the engine holds
+	radiator:           Real, // kg the radiator holds at most
+	radiator_start:     Real, // kg in the radiator at the start
+	radiator_full:      Real, // kg from which the radiator cools fully
+	radiator_dry:       Real, // kg below which it no longer cools
+	radiator_standing:  Real, // W/K with no air through it
+	radiator_per_speed: Real, // W/K per m/s of air
+	circulation:        Real, // kg/s the pump moves once the thermostat opens
+	thermostat:         Real, // K
 }
 
 Lubrication :: struct {
-	pump:             f32, // oil flow per rad/s of the crank
-	sound_branch:     f32, // flow resistance of a whole branch to a cylinder or the turbo
-	leaking_branch:   f32, // of a fully broken one
-	capacity:         f32, // pump flow seconds of oil in a full sump
-	starved_share:    f32, // a cylinder getting less than this share of the pump's flow starves
-	starved_friction: f32, // N m from a fully starved cylinder
+	pump:             Real, // oil flow per rad/s of the crank
+	sound_branch:     Real, // flow resistance of a whole branch to a cylinder or the turbo
+	leaking_branch:   Real, // of a fully broken one
+	capacity:         Real, // pump flow seconds of oil in a full sump
+	starved_share:    Real, // a cylinder getting less than this share of the pump's flow starves
+	starved_friction: Real, // N m from a fully starved cylinder
 }
 
 Coolant :: struct {
-	mass:        f32, // kg
-	temperature: f32, // K
+	mass:        Real, // kg
+	temperature: Real, // K
 }
 
 Oil_Flow :: struct {
-	pump:      f32,
-	cylinders: [CYLINDERS]f32,
+	pump:      Real,
+	cylinders: [CYLINDERS]Real,
 }
 
 WATER_HEAT_CAPACITY :: 4180.0 // J/(kg K)
@@ -81,13 +81,13 @@ rest_engine_health :: proc(engine: Engine, state: ^Engine_State) {
 
 // Oil from a pump the crank drives, shared over the branches to each cylinder and the turbo by their resistance.
 // A leaking branch, a worn pump and a leaking line drain the sump.
-pump_oil :: proc(lubrication: Lubrication, state: ^Engine_State, health: Engine_Health, turbocharged: bool, step: f32) -> Oil_Flow {
+pump_oil :: proc(lubrication: Lubrication, state: ^Engine_State, health: Engine_Health, turbocharged: bool, step: Real) -> Oil_Flow {
 	// the crank turns the pump whatever reaches the cylinders: dry or turning backwards, every cylinder starves
 	flow := Oil_Flow{pump = lubrication.pump * abs(state.smoothed_speed)}
 	if state.oil <= 0 || state.smoothed_speed <= 0 do return flow
 	delivered := health.oil_pump * flow.pump
 
-	conductance: f32
+	conductance: Real
 	for cylinder in health.cylinders do conductance += 1 / oil_branch(lubrication, cylinder.oil_leak)
 	if turbocharged do conductance += 1 / oil_branch(lubrication, health.turbo_oil_leak)
 	pressure := delivered / conductance
@@ -102,14 +102,14 @@ pump_oil :: proc(lubrication: Lubrication, state: ^Engine_State, health: Engine_
 	return flow
 }
 
-oil_branch :: proc(lubrication: Lubrication, leak: f32) -> f32 {
+oil_branch :: proc(lubrication: Lubrication, leak: Real) -> Real {
 	return lubrication.sound_branch + (lubrication.leaking_branch - lubrication.sound_branch) * leak
 }
 
 // N m against the crank's turning: starved cylinders, a seizing block, and turning backwards. A pump at a stand
 // starves nothing, as in the original.
-engine_friction :: proc(engine: Engine, state: Engine_State, flow: Oil_Flow) -> f32 {
-	friction: f32
+engine_friction :: proc(engine: Engine, state: Engine_State, flow: Oil_Flow) -> Real {
+	friction: Real
 	if flow.pump > 0 {
 		lubrication := engine.lubrication
 		for share in flow.cylinders {
@@ -123,8 +123,8 @@ engine_friction :: proc(engine: Engine, state: Engine_State, flow: Oil_Flow) -> 
 
 // Heat from the burns and the friction goes into the block, from the block to the jacket's coolant, and once the
 // thermostat opens the pump trades it with the radiator, which the air cools. Coolant past boiling steams off.
-cool_engine :: proc(cooling: Cooling, block: Engine_Block, state: ^Engine_State, health: Engine_Health, heat: f32, airflow: f32, step: f32) {
-	to_jacket: f32
+cool_engine :: proc(cooling: Cooling, block: Engine_Block, state: ^Engine_State, health: Engine_Health, heat: Real, airflow: Real, step: Real) {
+	to_jacket: Real
 	if state.jacket.mass > COOLANT_TRACE {
 		to_jacket = (state.block_temperature - state.jacket.temperature) * cooling.block_to_coolant * step
 		state.jacket.temperature += to_jacket / (WATER_HEAT_CAPACITY * state.jacket.mass)
@@ -147,7 +147,7 @@ cool_engine :: proc(cooling: Cooling, block: Engine_Block, state: ^Engine_State,
 
 // The pump moves coolant from the radiator into the jacket and the jacket's overflow back. A holed radiator loses
 // some of what comes back, while it is filled above a level that falls as the hole grows.
-circulate :: proc(cooling: Cooling, state: ^Engine_State, hole: f32, step: f32) {
+circulate :: proc(cooling: Cooling, state: ^Engine_State, hole: Real, step: Real) {
 	from_radiator := Coolant{min(cooling.circulation * step, state.radiator.mass), state.radiator.temperature}
 	from_jacket := Coolant{0, state.jacket.temperature}
 	from_jacket.mass = clamp(from_radiator.mass - (cooling.jacket - state.jacket.mass), 0, from_radiator.mass)
@@ -178,8 +178,8 @@ boil :: proc(coolant: ^Coolant) {
 
 // A peak pressure over what the block holds at its temperature may crack the cylinder; one already cracked
 // cracks again far more easily.
-crack_cylinder :: proc(block: Engine_Block, cylinder: ^Cylinder, block_temperature: f32, random: ^u32) {
-	fast: f32
+crack_cylinder :: proc(block: Engine_Block, cylinder: ^Cylinder, block_temperature: Real, random: ^u32) {
+	fast: Real
 	if weights, fired := cylinder.burn.?; fired do fast = weights[.Fast]
 	peak := (FAST_PEAK_SHARE * fast + BASE_PEAK_SHARE) * cylinder.charge
 	cool := clamp((block.weak_above - block_temperature) / (block.weak_above - block.strong_below), 0, 1)

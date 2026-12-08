@@ -15,11 +15,11 @@ TILT :: 0.2617994
 
 Driving :: struct {}
 Respawning :: struct {
-	delay:   f32, // s left frozen
+	delay:   Real, // s left frozen
 	tilted:  bool,
 }
 Parked :: struct {
-	hold: f32, // s left
+	hold: Real, // s left
 }
 Recovery_Phase :: union #no_nil {
 	Driving,
@@ -29,7 +29,7 @@ Recovery_Phase :: union #no_nil {
 
 Recovery_State :: struct {
 	phase:    Recovery_Phase,
-	airborne: f32, // s with fewer than 3 wheels touching
+	airborne: Real, // s with fewer than 3 wheels touching
 }
 
 // What the stage does when the wait ends: put the car back on the road at its progress (`place_car`), standing
@@ -39,7 +39,7 @@ Placement :: struct {
 }
 
 // Counts the car's time in the air, after the body has moved.
-update_recovery_timers :: proc(state: ^Recovery_State, wheels_touching: int, step: f32) {
+update_recovery_timers :: proc(state: ^Recovery_State, wheels_touching: int, step: Real) {
 	state.airborne = state.airborne + step if wheels_touching < 3 else 0
 }
 
@@ -50,11 +50,11 @@ rest_recovery :: proc() -> Recovery_State {
 
 // Facing along the route spline, level across it, above the road found at the spline there, or above the spline
 // itself when no road was found. Cars face their -y axis.
-place_car :: proc(route: []Route_Point, progress: f32, road: Maybe([3]f32), tilted: bool) -> (position: [3]f32, orientation: quaternion128) {
+place_car :: proc(route: []Route_Point, progress: Real, road: Maybe([3]Real), tilted: bool) -> (position: [3]Real, orientation: Quaternion) {
 	back := -linalg.normalize0(route_direction(route, progress))
-	side := linalg.normalize0(linalg.cross(back, [3]f32{0, 0, 1}))
+	side := linalg.normalize0(linalg.cross(back, [3]Real{0, 0, 1}))
 	top := linalg.cross(side, back)
-	axes: matrix[3, 3]f32
+	axes: matrix[3, 3]Real
 	axes[0], axes[1], axes[2] = side, back, top
 	orientation = linalg.quaternion_from_matrix3(axes)
 	position = road.? or_else route_position(route, progress)
@@ -69,7 +69,7 @@ place_car :: proc(route: []Route_Point, progress: f32, road: Maybe([3]f32), tilt
 
 // The stage's own ground at a point, cast from ROAD_SEARCH above to as far below: the nearest face down from above, so
 // a bridge over the point wins over the road under it, as in the original. Props are not ground here.
-road_under :: proc(level: Level, point: [3]f32) -> Maybe([3]f32) {
+road_under :: proc(level: Level, point: [3]Real) -> Maybe([3]Real) {
 	hit, found := stage_ground_cast(level, point + {0, 0, ROAD_SEARCH}, point - {0, 0, ROAD_SEARCH})
 	if !found do return nil
 	return hit.point
@@ -85,7 +85,7 @@ request_respawn :: proc(state: ^Recovery_State) {
 }
 
 // Gives the placement in the step the wait ends.
-update_respawn :: proc(state: ^Recovery_State, step: f32) -> Maybe(Placement) {
+update_respawn :: proc(state: ^Recovery_State, step: Real) -> Maybe(Placement) {
 	switch &phase in state.phase {
 	case Driving:
 	case Respawning:

@@ -8,6 +8,7 @@ when ODIN_OS == .Windows {
 	foreign import world_library "../../world/zig-out/lib/libworld.a"
 }
 
+// (hole step-binding-real :tags (physics base) :needs (world-abi-real) :sev missing-system) the binding's types are written f32, not the step's Real, and nothing checks the world library's width against its own before the first call
 World :: struct {}
 
 // a body's pose and motion; axes are its rows in the world: left, back, up

@@ -11,44 +11,44 @@ import "../libm"
 // y along the car, z up). Carrier points are in the carrier's own frame, from the wishbone's outer joint, where
 // the top mount sits at (strut_offset, 0, strut length).
 Suspension :: struct {
-	joint_mount:         [3]f32, // the wishbone's hinge
-	joint_axis:          [3]f32, // unit, the hinge line
-	wishbone_length:     f32, // m
-	wishbone_side:       f32, // -1 or 1: which way the wishbone swings out from its hinge
-	top_mount:           [3]f32,
-	top_mount_up:        [3]f32, // unit, the way a hard landing pushes the top mount
-	top_mount_side:      [3]f32, // unit, the way a side hit pushes it
-	top_mount_up_give:   f32, // m at full damage
-	top_mount_side_give: f32,
-	strut_offset:        f32, // m, the outer joint to the side of the strut's line
-	strut_length:        f32, // m, top mount to outer joint at no travel, without the spring platform
-	axle_inclination:    f32, // rad, the axle out of the strut's plane: camber
-	bent_camber:         f32, // rad of extra camber at full bend
+	joint_mount:         [3]Real, // the wishbone's hinge
+	joint_axis:          [3]Real, // unit, the hinge line
+	wishbone_length:     Real, // m
+	wishbone_side:       Real, // -1 or 1: which way the wishbone swings out from its hinge
+	top_mount:           [3]Real,
+	top_mount_up:        [3]Real, // unit, the way a hard landing pushes the top mount
+	top_mount_side:      [3]Real, // unit, the way a side hit pushes it
+	top_mount_up_give:   Real, // m at full damage
+	top_mount_side_give: Real,
+	strut_offset:        Real, // m, the outer joint to the side of the strut's line
+	strut_length:        Real, // m, top mount to outer joint at no travel, without the spring platform
+	axle_inclination:    Real, // rad, the axle out of the strut's plane: camber
+	bent_camber:         Real, // rad of extra camber at full bend
 	top_mount_load:      Damage_Load, // N along the strut
 	rod_load:            Damage_Load, // N on the hub against the axle
 	bend_load:           Damage_Load, // N m, the tyre's on the hub about its fore and aft line
-	hub_point:           [3]f32, // carrier
-	rod_mount:           [3]f32, // carrier, the steering rod's end
-	rack_mount:          [3]f32, // the rod's other end with the rack centred
-	rack_axis:           [3]f32, // the way that end moves per unit of rack travel
-	rod_length:          f32, // m
-	rod_side:            f32, // -1 or 1: which way the carrier turns to meet the rod
+	hub_point:           [3]Real, // carrier
+	rod_mount:           [3]Real, // carrier, the steering rod's end
+	rack_mount:          [3]Real, // the rod's other end with the rack centred
+	rack_axis:           [3]Real, // the way that end moves per unit of rack travel
+	rod_length:          Real, // m
+	rod_side:            Real, // -1 or 1: which way the carrier turns to meet the rod
 	steered:             bool,
-	inverse_mass:        f32, // 1/kg: the wheel, hub and brake that move with the travel
+	inverse_mass:        Real, // 1/kg: the wheel, hub and brake that move with the travel
 }
 
 // A load past least starts to do damage, a load at full does all of it at once.
 Damage_Load :: struct {
-	least: f32,
-	full:  f32,
+	least: Real,
+	full:  Real,
 }
 
 // What damage has done to one corner, 0 none to 1 full.
 Corner_Damage :: struct {
-	top_mount_up:   f32,
-	top_mount_side: f32,
-	rod:            f32, // the steering rod bent shorter
-	bend:           f32, // -1 to 1, a bent hub: more camber, and an axle that wobbles as the wheel turns
+	top_mount_up:   Real,
+	top_mount_side: Real,
+	rod:            Real, // the steering rod bent shorter
+	bend:           Real, // -1 to 1, a bent hub: more camber, and an axle that wobbles as the wheel turns
 }
 
 // m the steering rod loses at full damage
@@ -62,18 +62,18 @@ BEND_WOBBLE :: 0.07
 
 // Where the suspension holds the wheel, in the car frame.
 Wheel_Pose :: struct {
-	joint:      [3]f32, // the wishbone's outer joint, the strut's foot
-	carrier:    matrix[3, 3]f32, // carrier frame to car frame
-	hub:        [3]f32,
-	axle:       [3]f32, // unit, the spin axis
-	strut_axis: [3]f32, // unit, down the strut: the way the travel grows
+	joint:      [3]Real, // the wishbone's outer joint, the strut's foot
+	carrier:    matrix[3, 3]Real, // carrier frame to car frame
+	hub:        [3]Real,
+	axle:       [3]Real, // unit, the spin axis
+	strut_axis: [3]Real, // unit, down the strut: the way the travel grows
 	// unit, from the joint up to the top mount: what the carrier turns about as it steers
-	steering_axis:  [3]f32,
+	steering_axis:  [3]Real,
 	// rad the carrier turns about it per m of rack travel, through the rod; 0 for a wheel no rack turns
-	steering_ratio: f32,
+	steering_ratio: Real,
 }
 
-wheel_pose :: proc(suspension: Suspension, damage: Corner_Damage, platform_height, hub_offset, travel, rack, wheel_angle: f32) -> (pose: Wheel_Pose) {
+wheel_pose :: proc(suspension: Suspension, damage: Corner_Damage, platform_height, hub_offset, travel, rack, wheel_angle: Real) -> (pose: Wheel_Pose) {
 	top := suspension.top_mount
 	top += suspension.top_mount_up * (suspension.top_mount_up_give * damage.top_mount_up)
 	top += suspension.top_mount_side * (suspension.top_mount_side_give * damage.top_mount_side)
@@ -91,7 +91,7 @@ wheel_pose :: proc(suspension: Suspension, damage: Corner_Damage, platform_heigh
 	up := (top - pose.joint) / strut
 
 	// the carrier turns about the strut until its steering rod meets the rack
-	along := [3]f32{suspension.strut_offset, 0, height} / strut
+	along := [3]Real{suspension.strut_offset, 0, height} / strut
 	rod_height := linalg.dot(suspension.rod_mount, along)
 	rod_out := suspension.rod_mount - along * rod_height
 	rod_reach := linalg.length(rod_out)
@@ -120,20 +120,20 @@ wheel_pose :: proc(suspension: Suspension, damage: Corner_Damage, platform_heigh
 	// camber, and a bent hub's axle sweeping a cone as the wheel turns
 	camber := suspension.axle_inclination + damage.bend * suspension.bent_camber
 	wobble := clamp(2 * damage.bend, -1, 1) * BEND_WOBBLE
-	axle := [3]f32{libm.cos(camber), 0, libm.sin(camber)}
-	axle += [3]f32{-libm.sin(camber), 0, libm.cos(camber)} * (wobble * libm.cos(wheel_angle))
+	axle := [3]Real{libm.cos(camber), 0, libm.sin(camber)}
+	axle += [3]Real{-libm.sin(camber), 0, libm.cos(camber)} * (wobble * libm.cos(wheel_angle))
 	axle.y = -wobble * libm.sin(wheel_angle)
 	pose.axle = pose.carrier * linalg.normalize(axle)
 	pose.hub = pose.joint + pose.carrier * suspension.hub_point - pose.axle * hub_offset
 	// the strut itself, which stands off the line from the joint to the top mount by its offset
-	pose.strut_axis = -(pose.carrier * [3]f32{0, 0, 1})
+	pose.strut_axis = -(pose.carrier * [3]Real{0, 0, 1})
 	return
 }
 
 // The angle at the corner between sides a and b of a triangle, from the square of the side across; turned to
 // the given side, and flat when the sides cannot close.
 @(private = "file")
-triangle_angle :: proc(a, b, across_squared, side: f32) -> (cosine, sine: f32) {
+triangle_angle :: proc(a, b, across_squared, side: Real) -> (cosine, sine: Real) {
 	cosine = (a * a + b * b - across_squared) / (2 * a * b)
 	if cosine >= 1 do return 1, 0
 	if cosine <= -1 do return -1, 0
@@ -142,7 +142,7 @@ triangle_angle :: proc(a, b, across_squared, side: f32) -> (cosine, sine: f32) {
 
 // the rotation with columns side, axis x side and axis
 @(private = "file")
-basis :: proc(axis, side: [3]f32) -> matrix[3, 3]f32 {
+basis :: proc(axis, side: [3]Real) -> matrix[3, 3]Real {
 	third := linalg.cross(axis, side)
 	return {
 		side.x, third.x, axis.x,
@@ -155,7 +155,7 @@ basis :: proc(axis, side: [3]f32) -> matrix[3, 3]f32 {
 Wheel :: struct {
 	suspension:    Suspension,
 	spring_damper: Spring_Damper,
-	tyre_pressure: f32, // Pa, the setup's, at the tyre's starting temperature
+	tyre_pressure: Real, // Pa, the setup's, at the tyre's starting temperature
 }
 
 Corner :: enum {
@@ -171,41 +171,41 @@ Axle :: enum {
 }
 
 Wheel_State :: struct {
-	travel:       f32, // m, the spring's extension
-	travel_speed: f32, // m/s, positive extending
-	angle:        f32, // rad, the wheel's turn, within one turn
+	travel:       Real, // m, the spring's extension
+	travel_speed: Real, // m/s, positive extending
+	angle:        Real, // rad, the wheel's turn, within one turn
 	damper_wear:  Damper_Wear,
 	tyre:         Tyre_State,
 }
 
 // Where the wheel meets the ground this step, from the contact search, in the car frame.
 Wheel_Contact :: struct {
-	normal:     [3]f32,
-	velocity:   [3]f32, // m/s, of the contact point against the ground
-	hub_height: f32, // m from the hub to the soil's top along the search
+	normal:     [3]Real,
+	velocity:   [3]Real, // m/s, of the contact point against the ground
+	hub_height: Real, // m from the hub to the soil's top along the search
 	ground:     Ground,
 	surface:    u8, // into Level.materials: the hit's first surface, which the host's tyre noise follows
 }
 
 // What the car hands each wheel this step.
 Wheel_Input :: struct {
-	spin:               f32, // rad/s, from the drivetrain
-	drive_torque:       f32, // N m spinning the wheel up this step, from the drivetrain
-	car_spin:           [3]f32, // rad/s, the car's angular velocity, car frame
-	rack_rate:          f32, // m/s, the steering rack's
-	anti_roll:          f32, // N along the strut, from anti_roll_forces
-	damage_sensitivity: f32, // the damage setting's scale on damper wear
+	spin:               Real, // rad/s, from the drivetrain
+	drive_torque:       Real, // N m spinning the wheel up this step, from the drivetrain
+	car_spin:           [3]Real, // rad/s, the car's angular velocity, car frame
+	rack_rate:          Real, // m/s, the steering rack's
+	anti_roll:          Real, // N along the strut, from anti_roll_forces
+	damage_sensitivity: Real, // the damage setting's scale on damper wear
 }
 
 // What the wheel hands the car, in the car frame about its origin.
 Wheel_Output :: struct {
-	force:       [3]f32, // N
-	moment:      [3]f32, // N m
-	spin_torque: f32, // N m, the tyre's on the wheel's spin, for the drivetrain
-	hold_torque: f32, // N m the standing tyre resists the spin with, for the drivetrain's brakes
-	thrown_soil: f32, // m2/s, the tyre's
-	strut_load:  f32, // N along the strut, the spring and damper's
-	tyre_moment: [3]f32, // N m, the tyre's own about the hub
+	force:       [3]Real, // N
+	moment:      [3]Real, // N m
+	spin_torque: Real, // N m, the tyre's on the wheel's spin, for the drivetrain
+	hold_torque: Real, // N m the standing tyre resists the spin with, for the drivetrain's brakes
+	thrown_soil: Real, // m2/s, the tyre's
+	strut_load:  Real, // N along the strut, the spring and damper's
+	tyre_moment: [3]Real, // N m, the tyre's own about the hub
 	tyre:        Maybe(Tyre_Step), // none off the ground
 }
 
@@ -229,8 +229,8 @@ DRIVE_REACTION_SHARE :: 0.7
 
 // One step of a wheel in the original's order, after the car has placed it and searched for the ground: the
 // tyre, the travel with the springs, damper and anti-roll bar, then the forces to the car and the wheel's turn.
-update_wheel :: proc(wheel: Wheel, tyre: Tyre, state: ^Wheel_State, pose: Wheel_Pose, contact: Maybe(Wheel_Contact), input: Wheel_Input, step: f32) -> (output: Wheel_Output) {
-	tyre_force, tyre_torque: [3]f32
+update_wheel :: proc(wheel: Wheel, tyre: Tyre, state: ^Wheel_State, pose: Wheel_Pose, contact: Maybe(Wheel_Contact), input: Wheel_Input, step: Real) -> (output: Wheel_Output) {
+	tyre_force, tyre_torque: [3]Real
 	if touch, has := contact.?; has {
 		touching := Tyre_Touch {
 			normal      = touch.normal,
@@ -287,7 +287,7 @@ update_wheel :: proc(wheel: Wheel, tyre: Tyre, state: ^Wheel_State, pose: Wheel_
 // share squared, added up), the steering rod goes shorter (the most it has met) and the hub bends (added up, one
 // way). The original added up with no step, so damage fills as fast as the steps come. Guesses: which way the
 // original's axle pointed, and that its hub axis is the carrier's fore and aft one.
-load_corner :: proc(damage: ^Corner_Damage, suspension: Suspension, pose: Wheel_Pose, output: Wheel_Output, sensitivity: f32) {
+load_corner :: proc(damage: ^Corner_Damage, suspension: Suspension, pose: Wheel_Pose, output: Wheel_Output, sensitivity: Real) {
 	strut := sensitivity * output.strut_load
 	if strut > suspension.top_mount_load.least {
 		past := share_past(suspension.top_mount_load, strut)
@@ -297,24 +297,24 @@ load_corner :: proc(damage: ^Corner_Damage, suspension: Suspension, pose: Wheel_
 	if side > suspension.rod_load.least {
 		damage.rod = max(damage.rod, min(share_past(suspension.rod_load, side), 1))
 	}
-	bend := sensitivity * linalg.dot(output.tyre_moment, pose.carrier * [3]f32{0, 1, 0})
+	bend := sensitivity * linalg.dot(output.tyre_moment, pose.carrier * [3]Real{0, 1, 0})
 	if bend > suspension.bend_load.least {
 		damage.bend = clamp(damage.bend - share_past(suspension.bend_load, bend), -1, 1)
 	}
 }
 
 @(private = "file")
-share_past :: proc(limits: Damage_Load, load: f32) -> f32 {
+share_past :: proc(limits: Damage_Load, load: Real) -> Real {
 	return (load - limits.least) / (limits.full - limits.least)
 }
 
 @(private = "file")
-from_contact_frame :: proc(frame: Tyre_Frame, components: [3]f32) -> [3]f32 {
+from_contact_frame :: proc(frame: Tyre_Frame, components: [3]Real) -> [3]Real {
 	return frame.lateral * components.x + frame.forward * components.y + frame.normal * components.z
 }
 
 // The travel an anti-roll bar sees: a top mount pushed up by damage shortens it.
-bar_travel :: proc(suspension: Suspension, state: Wheel_State, damage: Corner_Damage) -> f32 {
+bar_travel :: proc(suspension: Suspension, state: Wheel_State, damage: Corner_Damage) -> Real {
 	return state.travel - damage.top_mount_up * suspension.top_mount_up_give
 }
 
@@ -322,14 +322,14 @@ bar_travel :: proc(suspension: Suspension, state: Wheel_State, damage: Corner_Da
 // car works it out once per step, before its wheels, from both wheels' travel now. The original took each
 // wheel's travel as stored after that wheel's own update, so a wheel could meet the other side's travel from
 // the step before.
-anti_roll_forces :: proc(stiffness: f32, travels: [2]f32) -> [2]f32 {
+anti_roll_forces :: proc(stiffness: Real, travels: [2]Real) -> [2]Real {
 	force := -(travels[0] - travels[1]) * stiffness
 	return {force, -force}
 }
 
 // The ground under the tyre: two surfaces blended, 0 all of a to 1 all of b. Each surface's frictions first take
 // the tyre's grip on that kind of surface; the weights are not renormalised, as in the original.
-blend_ground :: proc(tyre: Tyre, tread_wear: f32, a, b: Material, blend: f32) -> Ground {
+blend_ground :: proc(tyre: Tyre, tread_wear: Real, a, b: Material, blend: Real) -> Ground {
 	grip_a := (1 - blend) * surface_grip(tyre, a.kind, a.water, tread_wear)
 	grip_b := blend * surface_grip(tyre, b.kind, b.water, tread_wear)
 	return {
@@ -347,7 +347,7 @@ blend_ground :: proc(tyre: Tyre, tread_wear: f32, a, b: Material, blend: f32) ->
 
 // Where the hard ground and the soil's top sit above a hit polygon at a horizontal position, two surfaces
 // blended as in blend_ground. The original weighted the bumps the other way round from everything else.
-soil_height :: proc(a, b: Material, blend: f32, position: [2]f32) -> (hard, soil: f32) {
+soil_height :: proc(a, b: Material, blend: Real, position: [2]Real) -> (hard, soil: Real) {
 	if bumps, has := a.bumps.?; has do hard += (1 - blend) * bump_height(bumps, position)
 	if bumps, has := b.bumps.?; has do hard += blend * bump_height(bumps, position)
 	hard += math.lerp(a.ground_offset, b.ground_offset, blend)

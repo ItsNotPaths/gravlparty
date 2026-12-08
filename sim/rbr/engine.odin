@@ -29,10 +29,10 @@ BURN_QUALITY :: 0.95
 
 // A Wiebe burn: the share burned at angle a after ignition is 1 - exp(-5 ((a) / duration)^(shape + 1)).
 Burn :: struct {
-	heat:     f32, // heat released over the burn, per pascal of charge pressure and m3 of displacement
-	ignition: f32, // rad from top dead centre, negative before it
-	duration: f32, // rad
-	shape:    f32,
+	heat:     Real, // heat released over the burn, per pascal of charge pressure and m3 of displacement
+	ignition: Real, // rad from top dead centre, negative before it
+	duration: Real, // rad
+	shape:    Real,
 }
 
 Burn_Kind :: enum {
@@ -42,20 +42,20 @@ Burn_Kind :: enum {
 }
 
 Cylinder_Geometry :: struct {
-	displacement:         f32, // m3 per cylinder
-	rod_ratio:            f32, // crank radius over rod length
-	compression:          f32, // largest volume over smallest
-	compression_exponent: f32, // polytropic, per stroke
-	expansion_exponent:   f32,
+	displacement:         Real, // m3 per cylinder
+	rod_ratio:            Real, // crank radius over rod length
+	compression:          Real, // largest volume over smallest
+	compression_exponent: Real, // polytropic, per stroke
+	expansion_exponent:   Real,
 	burns:                [Burn_Kind]Burn,
 }
 
 // Cumulative work along the cycle per pascal of each pressure that acts on the piston.
 Work_Row :: struct {
-	burns:     [Burn_Kind]f32, // gas above the piston, by burn, per Pa of charge pressure
-	motoring:  f32, // gas above the piston with no burn
-	crankcase: f32, // per Pa under the piston
-	exhaust:   f32, // per Pa of back pressure on the exhaust stroke
+	burns:     [Burn_Kind]Real, // gas above the piston, by burn, per Pa of charge pressure
+	motoring:  Real, // gas above the piston with no burn
+	crankcase: Real, // per Pa under the piston
+	exhaust:   Real, // per Pa of back pressure on the exhaust stroke
 }
 
 // rows 0 to CRANK_POSITIONS, the last one the end of the cycle
@@ -64,16 +64,16 @@ Work_Table :: [CRANK_POSITIONS + 1]Work_Row
 Engine :: struct {
 	geometry:              Cylinder_Geometry,
 	work:                  Work_Table `forms:"-"`, // build_work_table(geometry), not in the data
-	speed_axis:            [16]f32, // rad/s
-	volumetric_efficiency: [16]f32,
-	idle_opening:          f32, // the throttle never closes past this share of pedal
-	throttle_area:         f32, // m2, fully open
-	throttle_flow:         f32, // scales the throttle area against the air a cylinder asks for
+	speed_axis:            [16]Real, // rad/s
+	volumetric_efficiency: [16]Real,
+	idle_opening:          Real, // the throttle never closes past this share of pedal
+	throttle_area:         Real, // m2, fully open
+	throttle_flow:         Real, // scales the throttle area against the air a cylinder asks for
 	// how full a cylinder gets by how well the throttle keeps up, over 0 to 2
-	throttle_fill:         [17]f32,
-	rev_limit:             f32, // rad/s, where the control unit starts cutting cylinders
-	inertia:               f32, // kg m2 of the crank, which the drivetrain turns
-	backward_friction:     f32, // N m per rad/s turning backwards
+	throttle_fill:         [17]Real,
+	rev_limit:             Real, // rad/s, where the control unit starts cutting cylinders
+	inertia:               Real, // kg m2 of the crank, which the drivetrain turns
+	backward_friction:     Real, // N m per rad/s turning backwards
 	block:                 Engine_Block,
 	cooling:               Cooling,
 	lubrication:           Lubrication,
@@ -81,29 +81,29 @@ Engine :: struct {
 }
 
 Cylinder :: struct {
-	work:          f32, // J done this cycle up to the crank's angle
-	charge:        f32, // Pa
-	back_pressure: f32, // Pa
-	air:           f32, // kg drawn this cycle
-	burn:          Maybe([Burn_Kind]f32), // weights when it fired; nil when it only pumps
-	damage:        f32, // 0 to 1, cracks from pressure the block could not hold
+	work:          Real, // J done this cycle up to the crank's angle
+	charge:        Real, // Pa
+	back_pressure: Real, // Pa
+	air:           Real, // kg drawn this cycle
+	burn:          Maybe([Burn_Kind]Real), // weights when it fired; nil when it only pumps
+	damage:        Real, // 0 to 1, cracks from pressure the block could not hold
 }
 
 Engine_State :: struct {
-	crank_angle:    f32, // 0 to CYCLE
-	speed:          f32, // rad/s, as last given
-	smoothed_speed: f32,
+	crank_angle:    Real, // 0 to CYCLE
+	speed:          Real, // rad/s, as last given
+	smoothed_speed: Real,
 	cylinders:      [CYLINDERS]Cylinder,
 	random:            u32,
-	block_temperature: f32, // K
+	block_temperature: Real, // K
 	jacket:            Coolant, // in the engine
 	radiator:          Coolant,
-	oil:               f32, // share of a full sump
+	oil:               Real, // share of a full sump
 	turbo:             Maybe(Turbo_State), // with the engine's turbo
 }
 
 Engine_Controls :: struct {
-	pedal:    f32, // 0 to 1
+	pedal:    Real, // 0 to 1
 	ignition: bool,
 	fire:     [CYLINDERS]bool, // the control unit cuts cylinders to limit the revs
 }
@@ -111,22 +111,22 @@ Engine_Controls :: struct {
 // the damage unit's view of the engine; leaks and holes run 0 to 1
 Cylinder_Health :: struct {
 	spark:    bool,
-	oil_leak: f32,
+	oil_leak: Real,
 }
 
 Engine_Health :: struct {
 	cylinders:       [CYLINDERS]Cylinder_Health,
-	intake_leak:     f32, // boost lost through a damaged intake
-	turbo_oil_leak:  f32,
-	oil_line_leak:   f32,
-	oil_pump:        f32, // 1 sound, 0 broken
-	radiator_hole:   f32,
+	intake_leak:     Real, // boost lost through a damaged intake
+	turbo_oil_leak:  Real,
+	oil_line_leak:   Real,
+	oil_pump:        Real, // 1 sound, 0 broken
+	radiator_hole:   Real,
 	coolant_flows:   bool, // the coolant circuit is whole
 	cylinders_break: bool, // the game's damage setting lets cylinders crack
 }
 
 // An engine at rest at a crank angle: pumping only, the cylinders full of still air.
-rest_engine :: proc(engine: Engine, crank_angle: f32, random_seed: u32) -> Engine_State {
+rest_engine :: proc(engine: Engine, crank_angle: Real, random_seed: u32) -> Engine_State {
 	state := Engine_State {
 		crank_angle = cycle_angle(crank_angle),
 		random      = random_seed,
@@ -178,21 +178,21 @@ build_work_table :: proc(geometry: Cylinder_Geometry) -> Work_Table {
 				work += pressure * (next_volume - volume)
 			}
 			row := &table[position]
-			if column < len(Burn_Kind) do row.burns[Burn_Kind(column)] = f32(work * displacement)
-			else do row.motoring = f32(work * displacement)
+			if column < len(Burn_Kind) do row.burns[Burn_Kind(column)] = Real(work * displacement)
+			else do row.motoring = Real(work * displacement)
 		}
 	}
 	for &row, position in table {
 		angle := f64(position) * f64(CYCLE) / CRANK_POSITIONS
 		swept := swept_share(angle, geometry.rod_ratio)
-		row.crankcase = f32(-swept * displacement)
-		row.exhaust = angle > 3 * math.PI ? f32(-(1 - swept) * displacement) : 0
+		row.crankcase = Real(-swept * displacement)
+		row.exhaust = angle > 3 * math.PI ? Real(-(1 - swept) * displacement) : 0
 	}
 	return table
 }
 
 // share of the displacement swept at a crank angle, from top dead centre, for a slider crank
-swept_share :: proc(angle: f64, rod_ratio: f32) -> f64 {
+swept_share :: proc(angle: f64, rod_ratio: Real) -> f64 {
 	lever := f64(rod_ratio) * libm.sin(angle)
 	return ((1 - libm.cos(angle)) + (1 - math.sqrt(1 - lever * lever)) / f64(rod_ratio)) / 2
 }
@@ -205,20 +205,20 @@ burned_share :: proc(burn: Burn, angle: f64) -> f64 {
 }
 
 // J a cylinder has done by an angle of its cycle
-cylinder_work :: proc(engine: Engine, cylinder: Cylinder, angle: f32) -> f32 {
+cylinder_work :: proc(engine: Engine, cylinder: Cylinder, angle: Real) -> Real {
 	position := clamp(angle, 0, CYCLE) * (CRANK_POSITIONS / CYCLE)
 	row := min(int(position), CRANK_POSITIONS - 1)
-	fraction := position - f32(row)
+	fraction := position - Real(row)
 	return (1 - fraction) * row_work(engine.work[row], cylinder) + fraction * row_work(engine.work[row + 1], cylinder)
 }
 
 // N m a cylinder gives at an angle of its cycle while the crank stands
-cylinder_torque :: proc(engine: Engine, cylinder: Cylinder, angle: f32) -> f32 {
+cylinder_torque :: proc(engine: Engine, cylinder: Cylinder, angle: Real) -> Real {
 	row := min(int(clamp(angle, 0, CYCLE) * (CRANK_POSITIONS / CYCLE)), CRANK_POSITIONS - 1)
 	return (row_work(engine.work[row + 1], cylinder) - row_work(engine.work[row], cylinder)) * (CRANK_POSITIONS / CYCLE)
 }
 
-row_work :: proc(row: Work_Row, cylinder: Cylinder) -> f32 {
+row_work :: proc(row: Work_Row, cylinder: Cylinder) -> Real {
 	gas := row.motoring
 	if weights, fired := cylinder.burn.?; fired {
 		gas = 0
@@ -228,8 +228,8 @@ row_work :: proc(row: Work_Row, cylinder: Cylinder) -> f32 {
 }
 
 // the crank angle at which a cylinder's cycle starts; they fire evenly spaced
-cylinder_phase :: proc(cylinder: int) -> f32 {
-	return f32(cylinder) * CYCLE / CYLINDERS
+cylinder_phase :: proc(cylinder: int) -> Real {
+	return Real(cylinder) * CYCLE / CYLINDERS
 }
 
 // One step of the engine at the crank speed the drivetrain gives, with airflow in m/s through the radiator.
@@ -239,10 +239,10 @@ turn_engine :: proc(
 	state: ^Engine_State,
 	controls: Engine_Controls,
 	health: Engine_Health,
-	speed: f32,
-	airflow: f32,
-	step: f32,
-) -> f32 {
+	speed: Real,
+	airflow: Real,
+	step: Real,
+) -> Real {
 	state.speed = clamp(speed, -MAX_ENGINE_SPEED, MAX_ENGINE_SPEED)
 	state.smoothed_speed = 0.3 * state.speed + 0.7 * state.smoothed_speed
 	if turbo_state, turbocharged := &state.turbo.?; turbocharged {
@@ -266,10 +266,10 @@ turn_crank :: proc(
 	state: ^Engine_State,
 	controls: Engine_Controls,
 	health: Engine_Health,
-	step: f32,
+	step: Real,
 ) -> (
-	torque: f32,
-	heat: f32,
+	torque: Real,
+	heat: Real,
 ) {
 	swept := state.speed * step
 	if swept == 0 {
@@ -282,7 +282,7 @@ turn_crank :: proc(
 	// Work is tracked the same way turning either way, so a crank rocking back and forth does no net work.
 	// The original kept no work while the crank stood or turned back, and counted that stretch again on the way
 	// forward.
-	work: f32
+	work: Real
 	for &cylinder, index in state.cylinders {
 		angle := cycle_angle(state.crank_angle + cylinder_phase(index)) + swept
 		for angle >= CYCLE {
@@ -305,14 +305,14 @@ turn_crank :: proc(
 	return work / swept, heat
 }
 
-cycle_angle :: proc(angle: f32) -> f32 {
+cycle_angle :: proc(angle: Real) -> Real {
 	wrapped := math.mod(angle, CYCLE)
 	return wrapped < 0 ? wrapped + CYCLE : wrapped
 }
 
 // Fills a cylinder for its next cycle and decides whether it fires. Returns the heat the burn gives the block in J.
-start_cycle :: proc(engine: Engine, state: ^Engine_State, cylinder: ^Cylinder, pedal: f32, may_fire: bool, breakable: bool) -> f32 {
-	intake_pressure, intake_temperature: f32 = ATMOSPHERE, AMBIENT_AIR_TEMPERATURE
+start_cycle :: proc(engine: Engine, state: ^Engine_State, cylinder: ^Cylinder, pedal: Real, may_fire: bool, breakable: bool) -> Real {
+	intake_pressure, intake_temperature: Real = ATMOSPHERE, AMBIENT_AIR_TEMPERATURE
 	cylinder.back_pressure = BACK_PRESSURE_SHARE * ATMOSPHERE
 	turbo_state, turbocharged := &state.turbo.?
 	if turbocharged {
@@ -334,7 +334,7 @@ start_cycle :: proc(engine: Engine, state: ^Engine_State, cylinder: ^Cylinder, p
 
 	opening := 1 - libm.cos(clamp(pedal, engine.idle_opening, 1) * math.PI / 2)
 	efficiency := sample_curve(engine.speed_axis, engine.volumetric_efficiency, state.speed)
-	fill: f32 = 1
+	fill: Real = 1
 	// the original tested the speed but divided by the smoothed speed; both use the smoothed one here
 	if abs(state.smoothed_speed) > 0.01 && efficiency > 0.001 {
 		keeping_up :=
@@ -353,7 +353,7 @@ start_cycle :: proc(engine: Engine, state: ^Engine_State, cylinder: ^Cylinder, p
 	misfire := 1 - 0.995 * clamp((cylinder.charge - 500) / 4300, 0, 1) + square(cylinder.damage / CYLINDER_BROKEN)
 	fires := may_fire && state.smoothed_speed > FIRING_SPEED && next_random(&state.random) > misfire
 	cylinder.burn = nil
-	heat: f32
+	heat: Real
 	if fires {
 		cylinder.burn = burn_weights(BURN_QUALITY)
 		heat = FUEL_PER_AIR * cylinder.air * BLOCK_HEAT_PER_FUEL
@@ -363,15 +363,15 @@ start_cycle :: proc(engine: Engine, state: ^Engine_State, cylinder: ^Cylinder, p
 }
 
 @(rodata)
-FILL_AXIS := [17]f32{0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1, 1.125, 1.25, 1.375, 1.5, 1.625, 1.75, 1.875, 2}
+FILL_AXIS := [17]Real{0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1, 1.125, 1.25, 1.375, 1.5, 1.625, 1.75, 1.875, 2}
 
 // quality 1 burns fast, 0.5 slow, 0 late, blending between
-burn_weights :: proc(quality: f32) -> [Burn_Kind]f32 {
+burn_weights :: proc(quality: Real) -> [Burn_Kind]Real {
 	doubled := 2 * quality
 	if quality > 0.5 do return {.Fast = doubled - 1, .Slow = 2 - doubled, .Late = 0}
 	return {.Fast = 0, .Slow = doubled, .Late = 1 - doubled}
 }
 
-square :: proc(value: f32) -> f32 {
+square :: proc(value: Real) -> Real {
 	return value * value
 }

@@ -11,37 +11,37 @@ TURBO_POINTS :: 7
 
 // a point of a machine's map at one shaft speed
 Turbo_Point :: struct {
-	ratio:      f32, // pressure over the atmosphere
-	flow:       f32, // kg/s
-	efficiency: f32,
+	ratio:      Real, // pressure over the atmosphere
+	flow:       Real, // kg/s
+	efficiency: Real,
 }
 
 Turbo_Line :: struct {
-	speed:  f32, // shaft rad/s
+	speed:  Real, // shaft rad/s
 	points: [TURBO_POINTS]Turbo_Point, // compressor ratios fall along a line, turbine ratios rise
 }
 
 Turbo :: struct {
 	compressor:        [10]Turbo_Line,
 	turbine:           [3]Turbo_Line,
-	inertia:           f32, // shaft, kg m2
-	friction:          f32, // shaft power lost per (rad/s)^2
-	manifold_volume:   f32, // m3, the intake and the exhaust each
-	boost_speed_axis:  [16]f32, // engine rad/s
-	boost_limit:       [16]f32, // Pa, the wastegate holds the intake near it
-	blow_off_start:    f32, // Pa of drop across the throttle where the blow-off valve starts to open
-	blow_off_full:     f32, // Pa of drop where it is fully open
-	blow_off_opening:  f32, // fully open
-	wastegate_opening: f32, // fully open
-	leak_opening:      f32, // a fully damaged intake
+	inertia:           Real, // shaft, kg m2
+	friction:          Real, // shaft power lost per (rad/s)^2
+	manifold_volume:   Real, // m3, the intake and the exhaust each
+	boost_speed_axis:  [16]Real, // engine rad/s
+	boost_limit:       [16]Real, // Pa, the wastegate holds the intake near it
+	blow_off_start:    Real, // Pa of drop across the throttle where the blow-off valve starts to open
+	blow_off_full:     Real, // Pa of drop where it is fully open
+	blow_off_opening:  Real, // fully open
+	wastegate_opening: Real, // fully open
+	leak_opening:      Real, // a fully damaged intake
 }
 
 Turbo_State :: struct {
-	speed:             f32, // shaft rad/s
+	speed:             Real, // shaft rad/s
 	intake:            Gas,
 	exhaust:           Gas,
-	throttle_pressure: f32, // Pa past the throttle at the last cylinder fill
-	turbine_flow:      f32, // kg/s through the turbine last step
+	throttle_pressure: Real, // Pa past the throttle at the last cylinder fill
+	turbine_flow:      Real, // kg/s through the turbine last step
 }
 
 // valve flow in kg/s per Pa over the atmosphere and unit of opening
@@ -75,18 +75,18 @@ rest_turbo :: proc(turbo: Turbo) -> Turbo_State {
 }
 
 // How far the blow-off valve stands open at the drop across the throttle.
-blow_off_opening :: proc(turbo: Turbo, state: Turbo_State) -> f32 {
+blow_off_opening :: proc(turbo: Turbo, state: Turbo_State) -> Real {
 	drop := state.intake.pressure - state.throttle_pressure
 	return turbo.blow_off_opening * clamp((drop - turbo.blow_off_start) / (turbo.blow_off_full - turbo.blow_off_start), 0, 1)
 }
 
 // kg/s the blow-off valve vents from the boost, for the host's sound
-blow_off_flow :: proc(turbo: Turbo, state: Turbo_State) -> f32 {
+blow_off_flow :: proc(turbo: Turbo, state: Turbo_State) -> Real {
 	return blow_off_opening(turbo, state) * max(state.intake.pressure - ATMOSPHERE, 0) * VALVE_FLOW
 }
 
 // One step of the valves and the shaft, before the cylinders draw and blow.
-spin_turbo :: proc(turbo: Turbo, state: ^Turbo_State, engine_speed: f32, intake_leak: f32, step: f32) {
+spin_turbo :: proc(turbo: Turbo, state: ^Turbo_State, engine_speed: Real, intake_leak: Real, step: Real) {
 	energy := 0.5 * turbo.inertia * square(state.speed)
 
 	// The blow-off valve opens when the throttle shuts on boost, the leak with intake damage.
@@ -113,11 +113,11 @@ spin_turbo :: proc(turbo: Turbo, state: ^Turbo_State, engine_speed: f32, intake_
 // Pushes ambient air into the intake. Returns the shaft energy it took, negative.
 // A stalled compressor delivers nothing but still takes work at its surge flow: the original's model of surge,
 // which brakes the shaft when the throttle shuts on boost.
-compress :: proc(points: [TURBO_POINTS]Turbo_Point, intake: ^Gas, step: f32) -> f32 {
+compress :: proc(points: [TURBO_POINTS]Turbo_Point, intake: ^Gas, step: Real) -> Real {
 	ratio := intake.pressure / ATMOSPHERE
 	point, stalled := compressor_point(points, ratio)
 	outlet := compressor_outlet(ratio, point.efficiency)
-	work: f32
+	work: Real
 	if ratio > 1 do work = TURBO_HEAT_CAPACITY * (AMBIENT_AIR_TEMPERATURE - outlet) * point.flow * step
 	if !stalled {
 		parcel := Gas {
@@ -132,14 +132,14 @@ compress :: proc(points: [TURBO_POINTS]Turbo_Point, intake: ^Gas, step: f32) -> 
 }
 
 // K of the air a compressor delivers; below the atmosphere it only expands
-compressor_outlet :: proc(ratio: f32, efficiency: f32) -> f32 {
+compressor_outlet :: proc(ratio: Real, efficiency: Real) -> Real {
 	rise := libm.pow(ratio, ISENTROPIC_EXPONENT)
 	if ratio <= 1 do return rise * AMBIENT_AIR_TEMPERATURE
 	return ((rise - 1) / efficiency + 1) * AMBIENT_AIR_TEMPERATURE
 }
 
 // Lets exhaust out through the turbine. Returns the shaft energy it gave.
-expand :: proc(points: [TURBO_POINTS]Turbo_Point, state: ^Turbo_State, step: f32) -> f32 {
+expand :: proc(points: [TURBO_POINTS]Turbo_Point, state: ^Turbo_State, step: Real) -> Real {
 	ratio := state.exhaust.pressure / ATMOSPHERE
 	point := turbine_point(points, ratio)
 	before := state.exhaust.temperature
@@ -153,7 +153,7 @@ expand :: proc(points: [TURBO_POINTS]Turbo_Point, state: ^Turbo_State, step: f32
 }
 
 // the map at a shaft speed, blended from the two lines around it; flat past the first and last line
-blend_lines :: proc(lines: [$Count]Turbo_Line, speed: f32) -> [TURBO_POINTS]Turbo_Point where Count >= 2 {
+blend_lines :: proc(lines: [$Count]Turbo_Line, speed: Real) -> [TURBO_POINTS]Turbo_Point where Count >= 2 {
 	upper := Count - 1
 	for index in 1 ..< Count - 1 {
 		if speed <= lines[index].speed {
@@ -172,7 +172,7 @@ blend_lines :: proc(lines: [$Count]Turbo_Line, speed: f32) -> [TURBO_POINTS]Turb
 
 // Along a compressor line the ratio falls as the flow rises. Above the first point's ratio it is stalled;
 // below the last it gives the last point.
-compressor_point :: proc(points: [TURBO_POINTS]Turbo_Point, ratio: f32) -> (point: Turbo_Point, stalled: bool) {
+compressor_point :: proc(points: [TURBO_POINTS]Turbo_Point, ratio: Real) -> (point: Turbo_Point, stalled: bool) {
 	if ratio >= points[0].ratio do return points[0], true
 	for index in 1 ..< TURBO_POINTS - 1 {
 		if points[index].ratio <= ratio do return along_points(points[index - 1], points[index], ratio), false
@@ -182,7 +182,7 @@ compressor_point :: proc(points: [TURBO_POINTS]Turbo_Point, ratio: f32) -> (poin
 
 // Along a turbine line the ratio rises with the flow. Up to the first point's ratio nothing new flows;
 // above the last it gives the last point.
-turbine_point :: proc(points: [TURBO_POINTS]Turbo_Point, ratio: f32) -> Turbo_Point {
+turbine_point :: proc(points: [TURBO_POINTS]Turbo_Point, ratio: Real) -> Turbo_Point {
 	if ratio <= points[0].ratio do return {ratio = ratio, efficiency = IDLE_TURBINE_EFFICIENCY}
 	for index in 1 ..< TURBO_POINTS - 1 {
 		if ratio <= points[index].ratio do return along_points(points[index - 1], points[index], ratio)
@@ -190,11 +190,11 @@ turbine_point :: proc(points: [TURBO_POINTS]Turbo_Point, ratio: f32) -> Turbo_Po
 	return along_points(points[TURBO_POINTS - 2], points[TURBO_POINTS - 1], ratio)
 }
 
-along_points :: proc(from, to: Turbo_Point, ratio: f32) -> Turbo_Point {
+along_points :: proc(from, to: Turbo_Point, ratio: Real) -> Turbo_Point {
 	return between_points(from, to, clamp((ratio - from.ratio) / (to.ratio - from.ratio), 0, 1))
 }
 
-between_points :: proc(from, to: Turbo_Point, share: f32) -> Turbo_Point {
+between_points :: proc(from, to: Turbo_Point, share: Real) -> Turbo_Point {
 	return {
 		ratio = from.ratio + (to.ratio - from.ratio) * share,
 		flow = from.flow + (to.flow - from.flow) * share,

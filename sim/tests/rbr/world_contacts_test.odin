@@ -18,13 +18,13 @@ a_world_cast_reads_the_surface_of_the_triangle_it_struck :: proc(test: ^testing.
 	materials := [2]sim.Material{{kind = .Gravel, response = sim.Bounce{}}, {kind = .Tarmac, response = sim.Bounce{}}}
 	level := sim.Level{ground = ground[:], ground_grid = sim.build_ground_grid(ground[:], context.temp_allocator), surface_maps = maps, materials = materials[:]}
 	hull := cube_hull(test, {0.5, 0, 2})
-	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]f32{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = hull}
+	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]sim.Real{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = hull}
 	world, started := seat_car(test, level, car, sim.Car_State{body = sim.Body_State{position = {0, 0, 50}, orientation = 1}})
 	testing.expect(test, started)
 	if !started do return
 	defer sim.end_sim(world, context.temp_allocator)
 	for check in ([2]struct {
-			x, y:    f32,
+			x, y:    sim.Real,
 			surface: u8,
 		}{{50, -100, 0}, {-50, 100, 1}}) {
 		hit, velocity, found := sim.world_cast(level, world.world, 0, {check.x, check.y, 1}, {check.x, check.y, -1})
@@ -48,7 +48,7 @@ a_torn_off_door_becomes_a_body_of_its_own :: proc(test: ^testing.T) {
 	maps := make([]sim.Surface_Map, 1, context.temp_allocator)
 	materials := [1]sim.Material{{kind = .Gravel, response = sim.Bounce{}}}
 	level := sim.Level{ground = ground[:], ground_grid = sim.build_ground_grid(ground[:], context.temp_allocator), surface_maps = maps, materials = materials[:]}
-	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]f32{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = cube_hull(test, {})}
+	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]sim.Real{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = cube_hull(test, {})}
 	car.hinges[.Door_Left] = {axis = {0, 0, 1}, point = {-3, 0, 0}, lever = {0, -0.5, 0}, rest = 1, mass = 20, hull = cube_hull(test, {})}
 	state := sim.Car_State{body = {position = {0, 0, 50}, orientation = 1}}
 	world, started := seat_car(test, level, car, state)
@@ -62,7 +62,7 @@ a_torn_off_door_becomes_a_body_of_its_own :: proc(test: ^testing.T) {
 	sim.throw_torn_parts(&world.world, entry)
 	door, held := entry.hinge_props[.Door_Left].?
 	if !testing.expect(test, held && entry.state.thrown_hinges[.Door_Left]) do return
-	testing.expect_value(test, sim.prop_pose(world.world, int(door)).position, [3]f32{-3, -0.5, 50})
+	testing.expect_value(test, sim.prop_pose(world.world, int(door)).position, [3]sim.Real{-3, -0.5, 50})
 	sim.throw_torn_parts(&world.world, entry)
 	testing.expect(test, entry.state.thrown_hinges[.Door_Left])
 	testing.expect_value(test, entry.hinge_props[.Bonnet], nil)
@@ -81,7 +81,7 @@ a_torn_off_part_at_rest_sleeps :: proc(test: ^testing.T) {
 	maps := make([]sim.Surface_Map, 1, context.temp_allocator)
 	materials := [1]sim.Material{{kind = .Gravel, response = sim.Bounce{}}}
 	level := sim.Level{ground = ground[:], ground_grid = sim.build_ground_grid(ground[:], context.temp_allocator), surface_maps = maps, materials = materials[:]}
-	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]f32{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = cube_hull(test, {})}
+	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]sim.Real{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = cube_hull(test, {})}
 	car.hinges[.Door_Left] = {axis = {0, 0, 1}, point = {-3, 0, 0}, lever = {0, -0.5, 0}, rest = 1, mass = 20, hull = cube_hull(test, {}), sleep = sim.Sleep_Rule{0.5, 0.5, 6}}
 	state := sim.Car_State{body = {position = {0, 0, 3}, orientation = 1}}
 	world, started := seat_car(test, level, car, state)
@@ -117,10 +117,10 @@ a_swinging_door_meets_the_ground_never_its_own_car :: proc(test: ^testing.T) {
 	maps := make([]sim.Surface_Map, 1, context.temp_allocator)
 	materials := [1]sim.Material{{kind = .Gravel, response = sim.Bounce{}}}
 	level := sim.Level{ground = ground[:], ground_grid = sim.build_ground_grid(ground[:], context.temp_allocator), surface_maps = maps, materials = materials[:]}
-	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]f32{0.0002, 0, 0, 0, 0.0002, 0, 0, 0, 0.0002}}, hull = cube_hull(test, {})}
+	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]sim.Real{0.0002, 0, 0, 0, 0.0002, 0, 0, 0, 0.0002}}, hull = cube_hull(test, {})}
 	car.hinges[.Door_Left] = {axis = {0, 0, 1}, point = {-1, 0, 0}, lever = {0, -0.5, 0}, rest = 1, inertia = 2, mass = 20, hull = cube_hull(test, {})}
 	for check in ([3]struct {
-			height, fall: f32,
+			height, fall: sim.Real,
 			torn:         bool,
 		}{{50, 6, false}, {0.99, 0, false}, {0.99, 6, true}}) {
 		state := sim.Car_State{body = {position = {0, 0, check.height}, orientation = 1, velocity = {0, 0, -check.fall}}}
@@ -146,7 +146,7 @@ a_cast_on_a_torn_off_part_reads_the_body_material :: proc(test: ^testing.T) {
 	maps := make([]sim.Surface_Map, 1, context.temp_allocator)
 	materials := [2]sim.Material{{kind = .Gravel, response = sim.Bounce{}}, {kind = .Tarmac, response = sim.Bounce{}}}
 	level := sim.Level{ground = ground[:], ground_grid = sim.build_ground_grid(ground[:], context.temp_allocator), surface_maps = maps, materials = materials[:], body_material = 1}
-	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]f32{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = cube_hull(test, {})}
+	car := sim.Car{body = {inverse_mass = 1.0 / 1000, inverse_inertia = matrix[3, 3]sim.Real{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001}}, hull = cube_hull(test, {})}
 	car.hinges[.Door_Left] = {axis = {0, 0, 1}, point = {-3, 0, 0}, lever = {0, -0.5, 0}, rest = 1, mass = 20, hull = cube_hull(test, {})}
 	state := sim.Car_State{body = {position = {0, 0, 50}, orientation = 1}}
 	world, started := seat_car(test, level, car, state)

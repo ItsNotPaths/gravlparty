@@ -18,11 +18,11 @@ RUNNING :: sim.Engine_Controls {
 }
 
 // mean crank torque over whole cycles at a held speed, after the cylinders have filled at it
-mean_torque :: proc(engine: sim.Engine, controls: sim.Engine_Controls, speed: f32) -> f32 {
+mean_torque :: proc(engine: sim.Engine, controls: sim.Engine_Controls, speed: sim.Real) -> sim.Real {
 	state := sim.rest_engine(engine, 0, 1)
 	state.smoothed_speed = speed
 	for _ in 0 ..< 2000 do sim.turn_engine(engine, &state, controls, HEALTHY, speed, 0, STEP)
-	work, angle: f32
+	work, angle: sim.Real
 	for angle < 20 * sim.CYCLE {
 		work += sim.turn_engine(engine, &state, controls, HEALTHY, speed, 0, STEP) * speed * STEP
 		angle += speed * STEP
@@ -89,7 +89,7 @@ rocking_crank_does_no_work :: proc(test: ^testing.T) {
 	engine := made_up_engine()
 	state := sim.rest_engine(engine, 0, 1)
 	for _ in 0 ..< 10 do sim.turn_engine(engine, &state, RUNNING, HEALTHY, 30, 0, STEP)
-	work: f32
+	work: sim.Real
 	for swing in 0 ..< 40 {
 		state.speed = swing % 2 == 0 ? -20 : 20
 		for _ in 0 ..< 10 {
@@ -124,11 +124,11 @@ long_step_stays_in_the_cycle :: proc(test: ^testing.T) {
 }
 
 // mean intake pressure over a second after spooling at full pedal for some seconds
-spooled_boost :: proc(engine: sim.Engine, health: sim.Engine_Health, speed: f32, seconds: int) -> f32 {
+spooled_boost :: proc(engine: sim.Engine, health: sim.Engine_Health, speed: sim.Real, seconds: int) -> sim.Real {
 	state := sim.rest_engine(engine, 0, 1)
 	state.smoothed_speed = speed
 	for _ in 0 ..< seconds * 400 do sim.turn_engine(engine, &state, RUNNING, health, speed, 0, STEP)
-	pressure: f32
+	pressure: sim.Real
 	for _ in 0 ..< 400 {
 		sim.turn_engine(engine, &state, RUNNING, health, speed, 0, STEP)
 		pressure += state.turbo.?.intake.pressure / 400
@@ -140,7 +140,7 @@ spooled_boost :: proc(engine: sim.Engine, health: sim.Engine_Health, speed: f32,
 turbo_holds_the_boost_limit :: proc(test: ^testing.T) {
 	engine := made_up_turbo_engine()
 	turbo := engine.turbo.?
-	for rpm in ([]f32{3500, 6000, 7500}) {
+	for rpm in ([]sim.Real{3500, 6000, 7500}) {
 		limit := sim.sample_curve(turbo.boost_speed_axis, turbo.boost_limit, rpm * RPM)
 		boost := spooled_boost(engine, HEALTHY, rpm * RPM, 3)
 		testing.expectf(test, abs(boost - limit) < 20000, "%v rpm: %v Pa against a %v Pa limit", rpm, boost, limit)
@@ -153,7 +153,7 @@ turbo_holds_the_boost_limit :: proc(test: ^testing.T) {
 @(test)
 turbo_lags_and_blows_off :: proc(test: ^testing.T) {
 	engine := made_up_turbo_engine()
-	speed := f32(3500) * RPM
+	speed := sim.Real(3500) * RPM
 	state := sim.rest_engine(engine, 0, 1)
 	state.smoothed_speed = speed
 	for _ in 0 ..< 40 do sim.turn_engine(engine, &state, RUNNING, HEALTHY, speed, 0, STEP)
@@ -182,7 +182,7 @@ intake_leak_loses_boost :: proc(test: ^testing.T) {
 
 @(test)
 ideal_compressor_heats_air_as_the_original :: proc(test: ^testing.T) {
-	expected := sim.AMBIENT_AIR_TEMPERATURE * math.pow(f32(2), f32(0.25))
+	expected := sim.AMBIENT_AIR_TEMPERATURE * math.pow(sim.Real(2), sim.Real(0.25))
 	testing.expectf(test, abs(sim.compressor_outlet(2, 1) - expected) < 0.01, "%v K against %v", sim.compressor_outlet(2, 1), expected)
 	// a real compressor wastes the rest as heat
 	testing.expect(test, sim.compressor_outlet(2, 0.7) > expected)
@@ -210,7 +210,7 @@ turbo_maps_hold_at_their_edges :: proc(test: ^testing.T) {
 }
 
 // runs an engine at a held speed and pedal for some seconds
-run_engine :: proc(engine: sim.Engine, state: ^sim.Engine_State, controls: sim.Engine_Controls, health: sim.Engine_Health, rpm: f32, seconds: int) {
+run_engine :: proc(engine: sim.Engine, state: ^sim.Engine_State, controls: sim.Engine_Controls, health: sim.Engine_Health, rpm: sim.Real, seconds: int) {
 	state.smoothed_speed = rpm * RPM
 	for _ in 0 ..< seconds * 400 do sim.turn_engine(engine, state, controls, health, rpm * RPM, 30, STEP)
 }

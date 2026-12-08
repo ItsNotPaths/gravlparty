@@ -3,7 +3,7 @@ package tests
 import "core:testing"
 import sim "../../rbr"
 
-LOOSE_STEP :: f32(1.0 / 256)
+LOOSE_STEP :: sim.Real(1.0 / 256)
 
 // a bonnet hinged along the car's x axis, lying flat toward +y, free to fall to -1.5 rad
 FLAP :: sim.Hinge {
@@ -33,7 +33,7 @@ free_part_falls_to_its_limit :: proc(test: ^testing.T) {
 @(test)
 hinge_stop_drags_its_window_past_its_give :: proc(test: ^testing.T) {
 	stop := sim.Hinge_Stop{centre = 0, half_width = 0.1, stiffness = 1000, give = 0.05}
-	centre := f32(0)
+	centre := sim.Real(0)
 	testing.expect(test, abs(sim.stop_torque(stop, &centre, 0.12, 0) + 0.02 * 1000) < 1e-3)
 	testing.expect_value(test, centre, 0)
 	testing.expect(test, abs(sim.stop_torque(stop, &centre, 0.3, 0) + 0.05 * 1000) < 1e-3)
@@ -140,7 +140,7 @@ DOOR :: sim.Hinge {
 
 HEAVY_CAR :: sim.Body {
 	inverse_mass    = 1.0 / 1000,
-	inverse_inertia = matrix[3, 3]f32{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001},
+	inverse_inertia = matrix[3, 3]sim.Real{0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001},
 }
 
 // A door swung into a wall bounces back off it by the wall's bounce and stays on.
@@ -165,7 +165,7 @@ door_swung_into_a_wall_bounces_off :: proc(test: ^testing.T) {
 door_dragged_on_the_ground_tears_past_the_hinge_hold :: proc(test: ^testing.T) {
 	ground := sim.Part_Touch{point = {-1, -1, 0}, normal = {0, 0, 1}}
 	for check in ([3]struct {
-			fall:        f32,
+			fall:        sim.Real,
 			break_chain: bool,
 			torn:        bool,
 		}{{2, false, false}, {6, false, true}, {6, true, false}}) {

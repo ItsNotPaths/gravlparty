@@ -8,9 +8,9 @@ SOFT_DRAG_SPEED :: 10 // m/s, faster counts as this
 MOST_OVERLAPS :: 8 // triggers, and bounds quads, the car meets in a step; past them a step neither pushes nor reports
 
 Oriented_Box :: struct {
-	centre:     [3]f32, // world
-	axes:       [3][3]f32, // unit, world
-	half_sizes: [3]f32, // m along each axis
+	centre:     [3]Real, // world
+	axes:       [3][3]Real, // unit, world
+	half_sizes: [3]Real, // m along each axis
 }
 
 // A volume the car only meets: it is reported, and it may push and drag the car softly.
@@ -21,8 +21,8 @@ Trigger :: struct {
 }
 
 Trigger_Sphere :: struct {
-	centre: [3]f32,
-	radius: f32,
+	centre: [3]Real,
+	radius: Real,
 }
 Trigger_Shape :: union #no_nil {
 	Oriented_Box,
@@ -30,13 +30,13 @@ Trigger_Shape :: union #no_nil {
 }
 
 Soft_Push :: struct {
-	push: f32, // N at full weight, out from the volume's centre
-	drag: f32, // N per m/s of the touch point
+	push: Real, // N at full weight, out from the volume's centre
+	drag: Real, // N per m/s of the touch point
 }
 
 // An area seen from above, reaching up and down without end.
 Bounds_Quad :: struct {
-	corners: [4][2]f32, // round the quad, either way; a wall is a line, its ends twice: from, to, to, from
+	corners: [4][2]Real, // round the quad, either way; a wall is a line, its ends twice: from, to, to, from
 	name:    string, // the host's
 }
 
@@ -49,12 +49,12 @@ Overlaps :: struct {
 // The hull's box, which the triggers and bounds meet. Departure: the original met them with one box for every car,
 // 2 x 4.4 x 1.5 m at the centre of gravity.
 hull_box :: proc(hull: Hull, body: Body_State) -> (box: Oriented_Box) {
-	low, high: [3]f32 // the centre of gravity is inside the car
+	low, high: [3]Real // the centre of gravity is inside the car
 	for point in hull.points do low, high = linalg.min(low, point), linalg.max(high, point)
 	box.centre = body.position + linalg.quaternion_mul_vector3(body.orientation, (low + high) / 2)
 	box.half_sizes = (high - low) / 2
 	for &axis, index in box.axes {
-		unit: [3]f32
+		unit: [3]Real
 		unit[index] = 1
 		axis = linalg.quaternion_mul_vector3(body.orientation, unit)
 	}
@@ -62,7 +62,7 @@ hull_box :: proc(hull: Hull, body: Body_State) -> (box: Oriented_Box) {
 }
 
 // The trigger seen from above, as far as it reaches.
-trigger_box :: proc(trigger: Trigger) -> [2][2]f32 {
+trigger_box :: proc(trigger: Trigger) -> [2][2]Real {
 	switch shape in trigger.shape {
 	case Oriented_Box:
 		reach := box_reach_from_above(shape)
@@ -73,14 +73,14 @@ trigger_box :: proc(trigger: Trigger) -> [2][2]f32 {
 	return {}
 }
 
-bounds_box :: proc(quad: Bounds_Quad) -> [2][2]f32 {
+bounds_box :: proc(quad: Bounds_Quad) -> [2][2]Real {
 	corner := quad.corners
 	return {linalg.min(linalg.min(corner[0], corner[1]), linalg.min(corner[2], corner[3])), linalg.max(linalg.max(corner[0], corner[1]), linalg.max(corner[2], corner[3]))}
 }
 
 // The push and drag of the soft triggers the car's box touches, at their touch points; each trigger it starts to
 // overlap is reported.
-touch_triggers :: proc(level: Level, seat: int, hull: Hull, state: ^Car_State, events: ^Events) -> (force, torque: [3]f32) {
+touch_triggers :: proc(level: Level, seat: int, hull: Hull, state: ^Car_State, events: ^Events) -> (force, torque: [3]Real) {
 	car := hull_box(hull, state.body)
 	now := overlapped(level, level.trigger_grid, car, trigger_overlaps)
 	for entry in now.list[:now.count] {
@@ -137,22 +137,22 @@ trigger_overlaps :: proc(level: Level, entry: u32, car: Oriented_Box) -> bool {
 @(private = "file")
 bounds_overlaps :: proc(level: Level, entry: u32, car: Oriented_Box) -> bool {
 	quad := level.bounds[entry].corners
-	corners: [8][2]f32
+	corners: [8][2]Real
 	for &corner, index in corners {
 		point := car.centre
 		for axis, which in car.axes do point += axis * car.half_sizes[which] * (index >> uint(which) & 1 == 1 ? 1 : -1)
 		corner = point.xy
 	}
-	across: [7][2]f32
+	across: [7][2]Real
 	for index in 0 ..< 4 {
 		edge := quad[(index + 1) % 4] - quad[index]
 		across[index] = {-edge.y, edge.x}
 	}
 	for axis, index in car.axes do across[4 + index] = {-axis.y, axis.x}
 	for direction in across {
-		quad_low, quad_high := max(f32), min(f32)
+		quad_low, quad_high := max(Real), min(Real)
 		for corner in quad do quad_low, quad_high = min(quad_low, linalg.dot(corner, direction)), max(quad_high, linalg.dot(corner, direction))
-		car_low, car_high := max(f32), min(f32)
+		car_low, car_high := max(Real), min(Real)
 		for corner in corners do car_low, car_high = min(car_low, linalg.dot(corner, direction)), max(car_high, linalg.dot(corner, direction))
 		if quad_high < car_low || car_high < quad_low do return false
 	}
@@ -181,8 +181,8 @@ holds :: proc(overlaps: Overlaps, entry: u32) -> bool {
 
 @(private = "file")
 Soft_Touch :: struct {
-	point:    [3]f32, // world, where the forces act
-	fraction: f32, // how near, 0 to 1
+	point:    [3]Real, // world, where the forces act
+	fraction: Real, // how near, 0 to 1
 }
 
 @(private = "file")
@@ -199,7 +199,7 @@ soft_touch :: proc(car: Oriented_Box, shape: Trigger_Shape) -> (touch: Soft_Touc
 		// original took the largest, so a bush level with the car on one axis was fully deep however far off it sat on
 		// the others
 		offset := volume.centre - car.centre
-		along: [3]f32
+		along: [3]Real
 		deep := true
 		farthest := 0
 		touch.fraction = 1
@@ -222,7 +222,7 @@ soft_touch :: proc(car: Oriented_Box, shape: Trigger_Shape) -> (touch: Soft_Touc
 }
 
 @(private = "file")
-shape_centre :: proc(shape: Trigger_Shape) -> [3]f32 {
+shape_centre :: proc(shape: Trigger_Shape) -> [3]Real {
 	switch volume in shape {
 	case Oriented_Box:
 		return volume.centre
@@ -233,7 +233,7 @@ shape_centre :: proc(shape: Trigger_Shape) -> [3]f32 {
 }
 
 @(private = "file")
-unit_or_up :: proc(direction: [3]f32) -> [3]f32 {
+unit_or_up :: proc(direction: [3]Real) -> [3]Real {
 	length := linalg.length(direction)
 	return length > 1e-6 ? direction / length : {0, 0, 1}
 }
@@ -241,7 +241,7 @@ unit_or_up :: proc(direction: [3]f32) -> [3]f32 {
 // Separating axes: both boxes' faces, then the crossings of their axes unless two of them run parallel.
 @(private = "file")
 boxes_overlap :: proc(car, other: Oriented_Box) -> bool {
-	apart :: proc(car, other: Oriented_Box, axis: [3]f32) -> bool {
+	apart :: proc(car, other: Oriented_Box, axis: [3]Real) -> bool {
 		return abs(linalg.dot(other.centre - car.centre, axis)) > reach_along(car, axis) + reach_along(other, axis)
 	}
 	for axis in car.axes do if apart(car, other, axis) do return false
@@ -254,13 +254,13 @@ boxes_overlap :: proc(car, other: Oriented_Box) -> bool {
 }
 
 @(private = "file")
-reach_along :: proc(box: Oriented_Box, axis: [3]f32) -> (reach: f32) {
+reach_along :: proc(box: Oriented_Box, axis: [3]Real) -> (reach: Real) {
 	for direction, index in box.axes do reach += box.half_sizes[index] * abs(linalg.dot(direction, axis))
 	return
 }
 
 @(private = "file")
-box_reach_from_above :: proc(box: Oriented_Box) -> (reach: [2]f32) {
+box_reach_from_above :: proc(box: Oriented_Box) -> (reach: [2]Real) {
 	for direction, index in box.axes do reach += box.half_sizes[index] * linalg.abs(direction.xy)
 	return
 }

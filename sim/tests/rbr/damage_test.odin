@@ -39,7 +39,7 @@ damage_table :: proc() -> ^sim.Damage_Table {
 }
 
 // One hit on a fresh damage state at a setting.
-hit_at_setting :: proc(table: ^sim.Damage_Table, mode: sim.Damage_Mode, damaged: ^Damaged, part_zone, body_zone: u8, impulse: f32) -> sim.Damage_State {
+hit_at_setting :: proc(table: ^sim.Damage_Table, mode: sim.Damage_Mode, damaged: ^Damaged, part_zone, body_zone: u8, impulse: sim.Real) -> sim.Damage_State {
 	state := sim.rest_damage(mode)
 	sim.report_hit(table^, &state, targets_of(damaged), part_zone, body_zone, impulse)
 	return state

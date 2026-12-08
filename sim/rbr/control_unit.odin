@@ -15,46 +15,46 @@ Assist :: enum {
 Assists :: bit_set[Assist]
 
 PEDAL_POINTS :: 11
-PEDAL_AXIS :: [PEDAL_POINTS]f32{0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1}
+PEDAL_AXIS :: [PEDAL_POINTS]Real{0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1}
 
 // A differential's lock is the most any of its maps asks for.
 Lock_Map :: struct {
-	throttle: [PEDAL_POINTS]f32, // over PEDAL_AXIS
-	brake:    [PEDAL_POINTS]f32,
-	speeds:   [PEDAL_POINTS]f32, // m/s
-	factors:  [PEDAL_POINTS]f32, // the lock at each speed
+	throttle: [PEDAL_POINTS]Real, // over PEDAL_AXIS
+	brake:    [PEDAL_POINTS]Real,
+	speeds:   [PEDAL_POINTS]Real, // m/s
+	factors:  [PEDAL_POINTS]Real, // the lock at each speed
 }
 
 Shift_Points :: struct {
-	up:   Maybe(f32), // rad/s of engine speed; nil never shifts up from this gear
-	down: Maybe(f32),
+	up:   Maybe(Real), // rad/s of engine speed; nil never shifts up from this gear
+	down: Maybe(Real),
 }
 
 Control_Unit :: struct {
 	shift_points:        [MAX_FORWARD_GEARS]Shift_Points, // automatic gearbox, per forward gear
-	up_hold:             f32, // s the automatic box waits after shifting up or into gear
-	down_hold:           f32, // s after shifting down
-	clutch_closing:      f32, // share per s the auto clutch closes at
-	handbrake_release:   f32, // lever share from which the centre differential opens
-	left_foot_threshold: Maybe(f32), // both pedals past it switch the centre to its left foot map
+	up_hold:             Real, // s the automatic box waits after shifting up or into gear
+	down_hold:           Real, // s after shifting down
+	clutch_closing:      Real, // share per s the auto clutch closes at
+	handbrake_release:   Real, // lever share from which the centre differential opens
+	left_foot_threshold: Maybe(Real), // both pedals past it switch the centre to its left foot map
 	locks:               [Differential_Position]Lock_Map,
 	left_foot_centre:    Lock_Map,
 }
 
 Control_Unit_State :: struct {
 	wanted:    Gear, // the gear asked of the drivetrain
-	hold:      f32, // s until the automatic box may shift again
-	clutch:    f32, // the auto clutch, 0 engaged to 1 open
+	hold:      Real, // s until the automatic box may shift again
+	clutch:    Real, // the auto clutch, 0 engaged to 1 open
 	reversing: bool, // automatic gears drive backwards on the brake pedal
-	standing:  f32, // s stopped in first or reverse
-	shift_cut: f32, // s left of the ignition cut a shift starts
+	standing:  Real, // s stopped in first or reverse
+	shift_cut: Real, // s left of the ignition cut a shift starts
 }
 
 Pedals :: struct {
-	throttle:  f32,
-	brake:     f32,
-	handbrake: f32,
-	clutch:    f32,
+	throttle:  Real,
+	brake:     Real,
+	handbrake: Real,
+	clutch:    Real,
 }
 
 Keep_Gear :: struct {}
@@ -71,7 +71,7 @@ Gear_Change :: union #no_nil {
 }
 
 Control_Commands :: struct {
-	throttle:   f32, // engine pedal
+	throttle:   Real, // engine pedal
 	fire:       [CYLINDERS]bool,
 	drivetrain: Drivetrain_Controls,
 }
@@ -116,8 +116,8 @@ update_control_unit :: proc(
 	state: ^Control_Unit_State,
 	raw_pedals: Pedals,
 	change: Gear_Change,
-	road_speed: f32, // m/s, forward
-	step: f32,
+	road_speed: Real, // m/s, forward
+	step: Real,
 ) -> (
 	commands: Control_Commands,
 ) {
@@ -194,10 +194,10 @@ change_gear :: proc(
 	drive: Drivetrain_State,
 	state: ^Control_Unit_State,
 	change: Gear_Change,
-	road_speed: f32,
+	road_speed: Real,
 ) {
 	wanted: Gear
-	hold: f32
+	hold: Real
 	switch requested in change {
 	case Keep_Gear:
 		return
@@ -218,7 +218,7 @@ change_gear :: proc(
 	set_gear(state, wanted, hold)
 }
 
-set_gear :: proc(state: ^Control_Unit_State, wanted: Gear, hold: f32) {
+set_gear :: proc(state: ^Control_Unit_State, wanted: Gear, hold: Real) {
 	state.hold = hold
 	state.wanted = wanted
 	state.shift_cut = SHIFT_CUT
@@ -232,7 +232,7 @@ refuses_downshift :: proc(
 	engine: Engine,
 	drivetrain: Drivetrain,
 	drive: Drivetrain_State,
-	road_speed: f32,
+	road_speed: Real,
 ) -> bool {
 	forward, is_forward := drive.gear.(Forward_Gear)
 	if !is_forward do return false
@@ -255,8 +255,8 @@ drive_automatic_gearbox :: proc(
 	drive: Drivetrain_State,
 	state: ^Control_Unit_State,
 	pedals: Pedals,
-	road_speed: f32,
-	step: f32,
+	road_speed: Real,
+	step: Real,
 ) {
 	_, shifting := drive.shift.?
 	if shifting || drive.gear != state.wanted do return
@@ -276,8 +276,8 @@ pick_automatic_gear :: proc(
 	drive: Drivetrain_State,
 	state: ^Control_Unit_State,
 	pedals: Pedals,
-	speed: f32,
-	step: f32,
+	speed: Real,
+	step: Real,
 ) -> (
 	shifted: bool,
 ) {
@@ -328,7 +328,7 @@ pick_automatic_gear :: proc(
 
 // Counts the time stopped with the driving pedal up, judged before this step adds to it, as in the original. The
 // original kept its count through a moment of moving, so separate stops added up.
-standing_still :: proc(state: ^Control_Unit_State, speed: f32, driving_pedal: f32, step: f32) -> bool {
+standing_still :: proc(state: ^Control_Unit_State, speed: Real, driving_pedal: Real, step: Real) -> bool {
 	if speed >= STANDING_SPEED || driving_pedal >= STANDING_PEDAL {
 		state.standing = 0
 		return false
@@ -340,7 +340,7 @@ standing_still :: proc(state: ^Control_Unit_State, speed: f32, driving_pedal: f3
 
 // Open at idle so the engine never stalls, and in neutral while first or reverse is wanted; it opens at once and
 // closes at its rate.
-auto_clutch :: proc(unit: Control_Unit, drive: Drivetrain_State, state: ^Control_Unit_State, step: f32) -> f32 {
+auto_clutch :: proc(unit: Control_Unit, drive: Drivetrain_State, state: ^Control_Unit_State, step: Real) -> Real {
 	target := clamp((CLUTCH_CLOSED_SPEED - drive.speeds[.Engine]) / (CLUTCH_CLOSED_SPEED - CLUTCH_OPEN_SPEED), 0, 1)
 	_, in_neutral := drive.gear.(Neutral)
 	_, to_reverse := state.wanted.(Reverse)
@@ -355,7 +355,7 @@ auto_clutch :: proc(unit: Control_Unit, drive: Drivetrain_State, state: ^Control
 
 // Under the limit every cylinder fires, or every other one during a shift; just over it the other half; well over
 // it none.
-cylinder_fire :: proc(engine: Engine, engine_speed: f32, shift_cut: f32) -> (fire: [CYLINDERS]bool) {
+cylinder_fire :: proc(engine: Engine, engine_speed: Real, shift_cut: Real) -> (fire: [CYLINDERS]bool) {
 	over := engine_speed - engine.rev_limit
 	for &cylinder, index in fire {
 		switch {
@@ -372,10 +372,10 @@ cylinder_fire :: proc(engine: Engine, engine_speed: f32, shift_cut: f32) -> (fir
 
 differential_locks :: proc(
 	unit: Control_Unit,
-	gearbox_speed: f32, // rad/s, as a wheel's spin
+	gearbox_speed: Real, // rad/s, as a wheel's spin
 	pedals: Pedals,
 ) -> (
-	locks: [Differential_Position]f32,
+	locks: [Differential_Position]Real,
 ) {
 	// The original read the signed speed, so going backwards read the map's first row.
 	speed := abs(gearbox_speed) * LOCK_MAP_RADIUS
@@ -390,7 +390,7 @@ differential_locks :: proc(
 	return locks
 }
 
-map_lock :: proc(lock_map: Lock_Map, pedals: Pedals, speed: f32) -> f32 {
+map_lock :: proc(lock_map: Lock_Map, pedals: Pedals, speed: Real) -> Real {
 	by_throttle := sample_curve(PEDAL_AXIS, lock_map.throttle, pedals.throttle)
 	by_brake := sample_curve(PEDAL_AXIS, lock_map.brake, pedals.brake)
 	by_speed := sample_curve(lock_map.speeds, lock_map.factors, speed)

@@ -60,7 +60,7 @@ made_up_engine :: proc() -> sim.Engine {
 			starved_friction = 25,
 		},
 	}
-	rpm := [16]f32{0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000, 7000, 8000, 9000}
+	rpm := [16]sim.Real{0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000, 7000, 8000, 9000}
 	for value, index in rpm do engine.speed_axis[index] = value * RPM
 	engine.work = sim.build_work_table(geometry)
 	return engine
@@ -86,28 +86,28 @@ made_up_turbo :: proc() -> sim.Turbo {
 		leak_opening      = 0.005,
 	}
 	CHOKE_FLOW :: 0.23 // kg/s, where every compressor line ends
-	efficiency := [sim.TURBO_POINTS - 1]f32{0.6, 0.68, 0.74, 0.68, 0.5, 0.5}
+	efficiency := [sim.TURBO_POINTS - 1]sim.Real{0.6, 0.68, 0.74, 0.68, 0.5, 0.5}
 	for &line, index in turbo.compressor {
-		share := f32(index) / f32(len(turbo.compressor) - 1)
-		line.speed = f32(index) * 1500
+		share := sim.Real(index) / sim.Real(len(turbo.compressor) - 1)
+		line.speed = sim.Real(index) * 1500
 		surge := 1 + 1.9 * share * share
 		most_flow := 0.08 + 0.14 * share
 		for &point, place in line.points[:sim.TURBO_POINTS - 1] {
-			along := f32(place) / f32(sim.TURBO_POINTS - 2)
+			along := sim.Real(place) / sim.Real(sim.TURBO_POINTS - 2)
 			point = {ratio = surge * (1 - 0.35 * along * along), flow = most_flow * along, efficiency = index == 0 ? 0.5 : efficiency[place]}
 		}
 		line.points[sim.TURBO_POINTS - 1] = {ratio = 0, flow = CHOKE_FLOW, efficiency = 0.5}
 	}
-	turbine_speeds := [3]f32{0, 5000, 15000}
-	turbine_ratios := [sim.TURBO_POINTS]f32{0, 0.05, 0.3, 0.85, 1.65, 2.75, 3.6}
-	turbine_flows := [sim.TURBO_POINTS]f32{0, 0.035, 0.07, 0.09, 0.105, 0.115, 0.12}
+	turbine_speeds := [3]sim.Real{0, 5000, 15000}
+	turbine_ratios := [sim.TURBO_POINTS]sim.Real{0, 0.05, 0.3, 0.85, 1.65, 2.75, 3.6}
+	turbine_flows := [sim.TURBO_POINTS]sim.Real{0, 0.035, 0.07, 0.09, 0.105, 0.115, 0.12}
 	for &line, index in turbo.turbine {
 		line.speed = turbine_speeds[index]
-		for &point, place in line.points do point = {ratio = 1 + 0.25 * f32(index) + turbine_ratios[place], flow = turbine_flows[place], efficiency = 0.7}
+		for &point, place in line.points do point = {ratio = 1 + 0.25 * sim.Real(index) + turbine_ratios[place], flow = turbine_flows[place], efficiency = 0.7}
 	}
-	limit := [16]f32{240000, 240000, 240000, 240000, 240000, 240000, 240000, 240000, 240000, 235000, 225000, 210000, 195000, 185000, 175000, 170000}
+	limit := [16]sim.Real{240000, 240000, 240000, 240000, 240000, 240000, 240000, 240000, 240000, 235000, 225000, 210000, 195000, 185000, 175000, 170000}
 	for index in 0 ..< 16 {
-		turbo.boost_speed_axis[index] = f32(index + 1) * 500 * RPM
+		turbo.boost_speed_axis[index] = sim.Real(index + 1) * 500 * RPM
 		turbo.boost_limit[index] = limit[index]
 	}
 	return turbo
@@ -153,7 +153,7 @@ MADE_UP_TYRE :: sim.Tyre {
 // The car in the temp allocator, whole: its hulls are made there too.
 made_up_car :: proc() -> ^sim.Car {
 	car := new(sim.Car, context.temp_allocator)
-	car.body = {inverse_mass = 0.0008, inverse_inertia = matrix[3, 3]f32{0.0007, 0, 0, 0, 0.0022, 0, 0, 0, 0.00065}}
+	car.body = {inverse_mass = 0.0008, inverse_inertia = matrix[3, 3]sim.Real{0.0007, 0, 0, 0, 0.0022, 0, 0, 0, 0.00065}}
 	car.drag_area = 0.9
 	car.front_anti_roll = 18000
 	car.rear_anti_roll = 25000
@@ -174,7 +174,7 @@ made_up_car :: proc() -> ^sim.Car {
 		.Wing         = made_up_mount({0, 1.95, 0.75}, {0.6, 0.15, 0.04}),
 	}
 	// a wedge: a long floor, the bonnet low at the front, the roof set back
-	body := [?][3]f32 {
+	body := [?][3]sim.Real {
 		{-0.85, -1.85, -0.15}, {0.85, -1.85, -0.15}, {-0.85, 2, -0.15}, {0.85, 2, -0.15},
 		{-0.8, -1.85, 0.35}, {0.8, -1.85, 0.35}, {-0.8, 2, 0.6}, {0.8, 2, 0.6},
 		{-0.6, -0.3, 0.95}, {0.6, -0.3, 0.95}, {-0.6, 1.2, 0.95}, {0.6, 1.2, 0.95},
@@ -271,10 +271,10 @@ REAR_SPRINGS :: sim.Spring_Damper {
 
 // side: -1 the left corner as written, 1 the right, mirrored across the car
 @(private = "file")
-made_up_wheel :: proc(corner: sim.Suspension, springs: sim.Spring_Damper, side: f32) -> sim.Wheel {
+made_up_wheel :: proc(corner: sim.Suspension, springs: sim.Spring_Damper, side: sim.Real) -> sim.Wheel {
 	suspension := corner
 	if side > 0 {
-		mirror :: proc(point: [3]f32) -> [3]f32 {return {-point.x, point.y, point.z}}
+		mirror :: proc(point: [3]sim.Real) -> [3]sim.Real {return {-point.x, point.y, point.z}}
 		suspension.joint_mount = mirror(corner.joint_mount)
 		suspension.joint_axis = mirror(corner.joint_axis)
 		suspension.top_mount = mirror(corner.top_mount)
@@ -319,9 +319,9 @@ made_up_drivetrain :: proc() -> sim.Drivetrain {
 
 @(private = "file")
 made_up_control_unit :: proc() -> sim.Control_Unit {
-	up := f32(6800) * RPM
-	SPEEDS :: [sim.PEDAL_POINTS]f32{0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50}
-	RAMP :: [sim.PEDAL_POINTS]f32{0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1}
+	up := sim.Real(6800) * RPM
+	SPEEDS :: [sim.PEDAL_POINTS]sim.Real{0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50}
+	RAMP :: [sim.PEDAL_POINTS]sim.Real{0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1}
 	return {
 		shift_points = {
 			{up = up},
@@ -410,13 +410,13 @@ made_up_hinges :: proc() -> (hinges: [sim.Hinged_Part]sim.Hinge) {
 }
 
 @(private = "file")
-made_up_mount :: proc(point, half_sizes: [3]f32) -> sim.Mount {
+made_up_mount :: proc(point, half_sizes: [3]sim.Real) -> sim.Mount {
 	return {point = point, mass = 5, hull = box_hull(half_sizes), sleep = sim.Sleep_Rule{delay = 0.5, speed = 0.5, angular_speed = 6}}
 }
 
 // A box centred on its origin.
-box_hull :: proc(half_sizes: [3]f32) -> sim.Hull {
-	corners: [8][3]f32
+box_hull :: proc(half_sizes: [3]sim.Real) -> sim.Hull {
+	corners: [8][3]sim.Real
 	for &corner, index in corners {
 		corner = half_sizes
 		if index & 1 != 0 do corner.x = -corner.x
@@ -427,7 +427,7 @@ box_hull :: proc(half_sizes: [3]f32) -> sim.Hull {
 }
 
 @(private = "file")
-hull_of :: proc(corners: [][3]f32) -> sim.Hull {
+hull_of :: proc(corners: [][3]sim.Real) -> sim.Hull {
 	hull, problem := sim.convex_hull(corners, context.temp_allocator)
 	assert(problem == "", problem)
 	return hull

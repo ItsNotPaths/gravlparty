@@ -17,11 +17,11 @@ TARMAC :: sim.Tyre {
 
 CURVE :: sim.Slip_Curve{stiffness = 70000, peak_grip = 1.1, slide_grip = 0.8, peak_slip = 0.2, end_slip = 0.6}
 
-road :: proc(load: f32) -> sim.Tyre_Contact {
+road :: proc(load: sim.Real) -> sim.Tyre_Contact {
 	return {load = load, static_friction = 1.54, kinetic_friction = 1.5, stiffness_factor = 1, patch_length = 0.15, radius = 0.3}
 }
 
-rolling :: proc(speed, lateral, slip_ratio: f32) -> sim.Tyre_Motion {
+rolling :: proc(speed, lateral, slip_ratio: sim.Real) -> sim.Tyre_Motion {
 	// spin for the slip ratio: ratio = -radius spin / forward - 1
 	return {lateral = lateral, forward = speed, speed = speed, spin = -(slip_ratio + 1) * speed / 0.3}
 }
@@ -30,7 +30,7 @@ rolling :: proc(speed, lateral, slip_ratio: f32) -> sim.Tyre_Motion {
 // and stays there
 @(test)
 slip_curve_shape :: proc(test: ^testing.T) {
-	load: f32 = 4000
+	load: sim.Real = 4000
 	testing.expect_value(test, sim.sample_slip_curve(CURVE, 0, load, 0.33, 0.05).grip, 0)
 	at_peak := sim.sample_slip_curve(CURVE, 0.2, load, 0.33, 0.05)
 	before_peak := sim.sample_slip_curve(CURVE, 0.2 - 1e-4, load, 0.33, 0.05)
@@ -77,7 +77,7 @@ combined_slip_shares_the_circle :: proc(test: ^testing.T) {
 	shared := sim.slip_forces(sim.grip_at_load(TARMAC, contact, both), contact, both).force
 	testing.expect(test, abs(shared.x) < abs(alone_side) && abs(shared.y) < abs(alone_ahead))
 	peak := 1.13 * 1.54 * 4000 * 1.01
-	testing.expect(test, shared.x * shared.x + shared.y * shared.y < f32(peak * peak))
+	testing.expect(test, shared.x * shared.x + shared.y * shared.y < sim.Real(peak * peak))
 }
 
 // a locked wheel slides at slide grip, braking falls off by a slip ratio of -1
@@ -114,8 +114,8 @@ parked :: proc() -> sim.Tyre_Contact {
 @(test)
 contact_frame_needs_an_upright_wheel :: proc(test: ^testing.T) {
 	frame := upright()
-	testing.expect_value(test, frame.forward, [3]f32{0, 0, -1})
-	testing.expect_value(test, frame.lateral, [3]f32{1, 0, 0})
+	testing.expect_value(test, frame.forward, [3]sim.Real{0, 0, -1})
+	testing.expect_value(test, frame.lateral, [3]sim.Real{1, 0, 0})
 	_, standing := sim.contact_frame({0, 1, 0}, {0, 1, 0})
 	testing.expect(test, !standing)
 }
@@ -156,7 +156,7 @@ held_heading_lets_go_both_ways :: proc(test: ^testing.T) {
 	tyre := TARMAC_CARCASS()
 	frame := upright()
 	contact := parked()
-	for side in ([2]f32{1, -1}) {
+	for side in ([2]sim.Real{1, -1}) {
 		state := sim.Tyre_State{in_contact = true, held_forward = linalg.normalize(frame.forward + side * 0.01 * frame.lateral)}
 		still := sim.tyre_motion(frame, {}, {1, 0, 0}, 0)
 		held := sim.tyre_forces(tyre, &state, frame, still, contact, 1.0 / 400)
@@ -200,7 +200,7 @@ warm_tyre :: proc() -> sim.Tyre {
 	return tyre
 }
 
-at_temperature :: proc(kelvin: f32) -> sim.Tyre_State {
+at_temperature :: proc(kelvin: sim.Real) -> sim.Tyre_State {
 	state := sim.Tyre_State{carcass_temperature = kelvin, rim_temperature = kelvin}
 	state.tread_temperature = kelvin
 	state.air = {mass = 0.03, temperature = kelvin, volume = 0.03}
@@ -281,7 +281,7 @@ full_tyre :: proc() -> sim.Tyre {
 	return tyre
 }
 
-running :: proc(kelvin: f32) -> sim.Tyre_State {
+running :: proc(kelvin: sim.Real) -> sim.Tyre_State {
 	state := at_temperature(kelvin)
 	state.air = {mass = 0.004, temperature = 333.15, volume = 0.0015708}
 	state.air.pressure = 240000
@@ -291,7 +291,7 @@ running :: proc(kelvin: f32) -> sim.Tyre_State {
 TARMAC_GROUND :: sim.Ground{static_friction = 1.5, kinetic_friction = 1.45, soil_static_friction = 0.5, soil_kinetic_friction = 0.45, sink_factor = 1e-12, soil_thickness = 0.01, rolling_resistance = 0.05}
 GRAVEL_GROUND :: sim.Ground{static_friction = 1.05, kinetic_friction = 1.01, soil_static_friction = 0.97, soil_kinetic_friction = 0.93, sink_factor = 2e-7, soil_thickness = 0.009, soil_density = 1300, rolling_resistance = 0.1}
 
-touching :: proc(hub_height: f32, velocity: [3]f32 = {}, spin: f32 = 0) -> sim.Tyre_Touch {
+touching :: proc(hub_height: sim.Real, velocity: [3]sim.Real = {}, spin: sim.Real = 0) -> sim.Tyre_Touch {
 	return {normal = {0, 1, 0}, axle = {1, 0, 0}, velocity = velocity, spin = spin, hub_height = hub_height}
 }
 
@@ -300,8 +300,8 @@ touching :: proc(hub_height: f32, velocity: [3]f32 = {}, spin: f32 = 0) -> sim.T
 patch_load_grows_with_compression :: proc(test: ^testing.T) {
 	tyre := full_tyre()
 	state := running(320)
-	last: f32 = 0
-	for hub in ([3]f32{0.302, 0.297, 0.292}) {
+	last: sim.Real = 0
+	for hub in ([3]sim.Real{0.302, 0.297, 0.292}) {
 		patch, pressed := sim.contact_patch(tyre, &state, TARMAC_GROUND, hub, 0)
 		testing.expect(test, pressed && patch.load > last && !patch.on_soil)
 		last = patch.load
@@ -329,7 +329,7 @@ soil_sinks_within_its_thickness :: proc(test: ^testing.T) {
 	testing.expect(test, abs(bottomed.sink - 0.0005) < 1e-6 && state.soil_bottomed)
 }
 
-slide_force :: proc(tyre: sim.Tyre, state: ^sim.Tyre_State, ground: sim.Ground) -> [3]f32 {
+slide_force :: proc(tyre: sim.Tyre, state: ^sim.Tyre_State, ground: sim.Ground) -> [3]sim.Real {
 	state.in_contact = true
 	state.held_forward = {0, 0, -1}
 	state.deflection = {0.1, 0}
@@ -367,9 +367,9 @@ lifted_tyre_lets_go :: proc(test: ^testing.T) {
 @(test)
 plough_pushes_back_in_soil :: proc(test: ^testing.T) {
 	tyre := full_tyre()
-	sideways_force :: proc(tyre: sim.Tyre, ground: sim.Ground) -> f32 {
+	sideways_force :: proc(tyre: sim.Tyre, ground: sim.Ground) -> sim.Real {
 		state := running(330)
-		force: f32
+		force: sim.Real
 		for _ in 0 ..< 200 {
 			pressed := sim.update_tyre(tyre, &state, ground, touching(0.297, {4, 0, -10}, 10 / 0.315), 1.0 / 400).? or_else {}
 			force = pressed.output.force.x
@@ -388,7 +388,7 @@ plough_pushes_back_in_soil :: proc(test: ^testing.T) {
 @(test)
 spinning_tyre_throws_soil :: proc(test: ^testing.T) {
 	tyre := full_tyre()
-	thrown :: proc(tyre: sim.Tyre, ground: sim.Ground, spin: f32) -> f32 {
+	thrown :: proc(tyre: sim.Tyre, ground: sim.Ground, spin: sim.Real) -> sim.Real {
 		state := running(320)
 		pressed := sim.update_tyre(tyre, &state, ground, touching(0.297, {0, 0, -5}, spin), 1.0 / 400).? or_else {}
 		return pressed.output.thrown_soil

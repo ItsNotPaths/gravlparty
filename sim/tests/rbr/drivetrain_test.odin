@@ -54,7 +54,7 @@ ENGINE_INERTIA :: 0.1
 FIRST :: sim.Forward_Gear{0}
 
 // every part turning with wheels at the spin, the engine with the gearbox's input
-rolling_drivetrain :: proc(drivetrain: sim.Drivetrain, spin: f32, gear: sim.Gear) -> (state: sim.Drivetrain_State) {
+rolling_drivetrain :: proc(drivetrain: sim.Drivetrain, spin: sim.Real, gear: sim.Gear) -> (state: sim.Drivetrain_State) {
 	for part in sim.WHEEL_PARTS do state.speeds[part] = spin
 	for part in sim.SIDE_PARTS do state.speeds[part] = spin
 	for part in sim.CARRIER_PARTS do state.speeds[part] = spin
@@ -67,10 +67,10 @@ rolling_drivetrain :: proc(drivetrain: sim.Drivetrain, spin: f32, gear: sim.Gear
 }
 
 // kg m2 the driven wheels carry, at their spin, with every part turning with them in first
-carried_in_first :: proc(drivetrain: sim.Drivetrain, axles: int, engine_inertia: f32) -> f32 {
+carried_in_first :: proc(drivetrain: sim.Drivetrain, axles: int, engine_inertia: sim.Real) -> sim.Real {
 	gearing := drivetrain.forward[0] * drivetrain.final_ratio
-	wheel_side := f32(2 * axles) * (drivetrain.wheel_inertia + drivetrain.side_gear_inertia)
-	carriers := f32(axles == 2 ? 3 : 1) * drivetrain.carrier_inertia
+	wheel_side := sim.Real(2 * axles) * (drivetrain.wheel_inertia + drivetrain.side_gear_inertia)
+	carriers := sim.Real(axles == 2 ? 3 : 1) * drivetrain.carrier_inertia
 	return wheel_side + carriers + sim.square(drivetrain.final_ratio) * drivetrain.output_inertia + sim.square(gearing) * (drivetrain.input_inertia + engine_inertia)
 }
 
@@ -220,7 +220,7 @@ clutch_slips_at_its_torque :: proc(test: ^testing.T) {
 	wheels: [sim.Corner]sim.Wheel_Drag
 	before := state.speeds[.Engine]
 	sim.step_drivetrain(drivetrain, ENGINE_INERTIA, &state, controls, SOUND_DRIVETRAIN, wheels, 600, STEP)
-	held := f32(450)
+	held := sim.Real(450)
 	engine_expected := before + (sim.ENGINE_TORQUE_GAIN * 600 - held) / ENGINE_INERTIA * STEP
 	testing.expectf(test, abs(state.speeds[.Engine] - engine_expected) < 1e-2, "engine %v against %v", state.speeds[.Engine], engine_expected)
 	carried := carried_in_first(drivetrain, 2, 0)
@@ -268,7 +268,7 @@ broken_gearbox_shifts_no_more :: proc(test: ^testing.T) {
 }
 
 // one step in first at a held engine torque, wheels free; the clutch passes about 0.55 of it to the gearbox
-gear_after_a_step :: proc(health: sim.Drivetrain_Health, engine_torque: f32) -> sim.Gear {
+gear_after_a_step :: proc(health: sim.Drivetrain_Health, engine_torque: sim.Real) -> sim.Gear {
 	drivetrain := xsara_drivetrain()
 	state := rolling_drivetrain(drivetrain, 10, FIRST)
 	state.speeds[.Engine] = drivetrain.forward[0] * drivetrain.final_ratio * 10
@@ -289,7 +289,7 @@ damaged_gears_jump_out_under_load :: proc(test: ^testing.T) {
 
 // With the front left half shaft broken in first and the engine pulling, the front right tyre gripping hard: the
 // broken wheel rolls on its own, and what reaches the front right is up to the front differential.
-front_right_drive_with_a_broken_half_shaft :: proc(front: sim.Differential) -> (wheel_torque: f32, state: sim.Drivetrain_State) {
+front_right_drive_with_a_broken_half_shaft :: proc(front: sim.Differential) -> (wheel_torque: sim.Real, state: sim.Drivetrain_State) {
 	drivetrain := xsara_drivetrain()
 	drivetrain.differentials[.Centre] = sim.Locked_Differential{}
 	drivetrain.differentials[.Front] = front
@@ -337,9 +337,9 @@ locked_and_braked_wheels_stay_held :: proc(test: ^testing.T) {
 	for speed in state.speeds do testing.expectf(test, abs(speed) < 1e-3, "a held part turned: %v", state.speeds)
 }
 
-spin_energy :: proc(drivetrain: sim.Drivetrain, state: sim.Drivetrain_State) -> f32 {
+spin_energy :: proc(drivetrain: sim.Drivetrain, state: sim.Drivetrain_State) -> sim.Real {
 	inertia := sim.part_inertia(drivetrain, ENGINE_INERTIA)
-	energy: f32
+	energy: sim.Real
 	for speed, part in state.speeds do energy += inertia[part] * speed * speed / 2
 	return energy
 }
@@ -410,7 +410,7 @@ gear_in_carries_the_clutch :: proc(test: ^testing.T) {
 gear_going_in_reports_its_jolt :: proc(test: ^testing.T) {
 	drivetrain := xsara_drivetrain()
 	state := rolling_drivetrain(drivetrain, 2, sim.Neutral{})
-	idle := f32(300)
+	idle := sim.Real(300)
 	state.speeds[.Engine], state.speeds[.Input] = idle, idle
 	gearing := drivetrain.forward[0] * drivetrain.final_ratio
 	expected := (drivetrain.input_inertia + ENGINE_INERTIA) * (gearing * 2 - idle)
@@ -450,7 +450,7 @@ clutch_gripping_again_reports_a_jolt :: proc(test: ^testing.T) {
 gear_wear_draws_as_the_original :: proc(test: ^testing.T) {
 	health := SOUND_DRIVETRAIN
 	seed := u32(sim.WEAR_SEED)
-	jolt := f32(1500 * sim.WEAR_SCALE)
+	jolt := sim.Real(1500 * sim.WEAR_SCALE)
 	expected := 1 - jolt * jolt * 0.48220
 	sim.wear_gear(&health, &seed, {slot = 2, impulse = -1500}, 1)
 	testing.expectf(test, abs(health.gear_wear[2] - expected) < 1e-6, "second gear %v against %v", health.gear_wear[2], expected)

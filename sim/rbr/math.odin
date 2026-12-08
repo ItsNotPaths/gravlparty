@@ -3,13 +3,14 @@ package sim
 import "core:math/linalg"
 import "../libm"
 
-// (hole step-real-switch :tags (physics base) :needs (world-real-switch) :sev missing-system) Real is f32 alone and nothing names it: the step's reals are written f32 (about 765 places), and no #config define picks f64; snapshot packing, the binding's ABI types and drive-hash's pinned hashes follow the width
+// (hole step-real-define :tags (physics base) :needs (step-binding-real world-real-option) :sev missing-system) Real is f32 alone: no #config define picks f64, and the step's tests run at one width
 Real :: f32 // the step's real type
+Quaternion :: quaternion128 // the step's quaternion, of Real
 
 // (hole math :tags (physics base) :sev unchecked) curve lookup and gas, ported; the curve, gas volume and gas temperature checked against the original, the rest not yet; ledger: ledger/math.txt
 
 // A piecewise linear curve over a fixed axis, flat past both ends. The axis rises strictly.
-sample_curve :: proc(axis: [$Count]f32, values: [Count]f32, position: f32) -> f32 where Count >= 2 {
+sample_curve :: proc(axis: [$Count]Real, values: [Count]Real, position: Real) -> Real where Count >= 2 {
 	if position <= axis[0] do return values[0]
 	for index in 1 ..< Count {
 		if position < axis[index] {
@@ -24,10 +25,10 @@ AIR_GAS_CONSTANT :: 287 // J/(kg K)
 
 // Air in a fixed volume, as an ideal gas: pressure * volume = mass * gas_constant * temperature.
 Gas :: struct {
-	mass:        f32, // kg
-	temperature: f32, // K
-	pressure:    f32, // Pa
-	volume:      f32, // m3
+	mass:        Real, // kg
+	temperature: Real, // K
+	pressure:    Real, // Pa
+	volume:      Real, // m3
 }
 
 // Air's index caps a vent's flow and fills the cylinders, as in the original.
@@ -39,26 +40,26 @@ SQUEEZE_INDEX :: 1.5
 // what an emptied gas keeps, so pressure and temperature stay defined
 GAS_TRACE :: 1e-5
 
-gas_pressure :: proc(gas: Gas, gas_constant: f32) -> f32 {
+gas_pressure :: proc(gas: Gas, gas_constant: Real) -> Real {
 	return gas.mass / gas.volume * gas.temperature * gas_constant
 }
 
-gas_temperature :: proc(gas: Gas, gas_constant: f32) -> f32 {
+gas_temperature :: proc(gas: Gas, gas_constant: Real) -> Real {
 	return gas.volume * gas.pressure / (gas.mass * gas_constant)
 }
 
-gas_volume :: proc(gas: Gas, gas_constant: f32) -> f32 {
+gas_volume :: proc(gas: Gas, gas_constant: Real) -> Real {
 	return gas.temperature / gas.pressure * gas.mass * gas_constant
 }
 
 // heat at a fixed volume: the temperature rises, then the pressure follows
-heat_gas :: proc(gas: ^Gas, heat: f32, heat_capacity: f32, gas_constant: f32) {
+heat_gas :: proc(gas: ^Gas, heat: Real, heat_capacity: Real, gas_constant: Real) {
 	gas.temperature += heat / heat_capacity
 	gas.pressure = gas_pressure(gas^, gas_constant)
 }
 
 // takes mass out with no heat exchanged; the rest expands to fill the volume
-remove_gas :: proc(gas: ^Gas, mass: f32, gas_constant: f32) {
+remove_gas :: proc(gas: ^Gas, mass: Real, gas_constant: Real) {
 	if mass >= gas.mass {
 		gas^ = {mass = GAS_TRACE, temperature = GAS_TRACE, pressure = GAS_TRACE, volume = gas.volume}
 		return
@@ -71,7 +72,7 @@ remove_gas :: proc(gas: ^Gas, mass: f32, gas_constant: f32) {
 
 // lets up to mass out toward a lower outside pressure, never so much that the gas left inside drops below it.
 // Returns the mass that left.
-vent_gas :: proc(gas: ^Gas, mass: f32, outside_pressure: f32, gas_constant: f32) -> f32 {
+vent_gas :: proc(gas: ^Gas, mass: Real, outside_pressure: Real, gas_constant: Real) -> Real {
 	if outside_pressure >= gas.pressure do return 0
 	most := gas.mass * (1 - libm.pow(outside_pressure / gas.pressure, 1 / ADIABATIC_INDEX))
 	moved := min(mass, most)
@@ -81,7 +82,7 @@ vent_gas :: proc(gas: ^Gas, mass: f32, outside_pressure: f32, gas_constant: f32)
 
 // pours another gas in: the two mix at their mass weighted temperature, then squeeze into this volume with no heat
 // exchanged
-merge_gas :: proc(gas: ^Gas, other: Gas, gas_constant: f32) {
+merge_gas :: proc(gas: ^Gas, other: Gas, gas_constant: Real) {
 	total := gas.mass + other.mass
 	mixed := (other.temperature * other.mass + gas.temperature * gas.mass) / total
 	both_volumes := gas.volume + other.volume
@@ -93,13 +94,13 @@ merge_gas :: proc(gas: ^Gas, other: Gas, gas_constant: f32) {
 
 // The next number in 0 to 1 from a seed kept in the sim's state, the same on every machine. The original used
 // its own LCG with a modulus of 100001; this is the common Numerical Recipes one, read from its top 24 bits.
-next_random :: proc(seed: ^u32) -> f32 {
+next_random :: proc(seed: ^u32) -> Real {
 	seed^ = seed^ * 1664525 + 1013904223
-	return f32(seed^ >> 8) / (1 << 24)
+	return Real(seed^ >> 8) / (1 << 24)
 }
 
 // linalg.quaternion_angle_axis with libm's sin and cos, the same on every machine
-quaternion_about_axis :: proc(angle: f32, axis: [3]f32) -> quaternion128 {
+quaternion_about_axis :: proc(angle: Real, axis: [3]Real) -> Quaternion {
 	half := angle * 0.5
 	along := linalg.normalize(axis) * libm.sin(half)
 	return quaternion(w = libm.cos(half), x = along.x, y = along.y, z = along.z)

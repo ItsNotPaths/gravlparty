@@ -4,11 +4,11 @@ import "core:math"
 import "core:testing"
 import sim "../../rbr"
 
-AXIS :: [4]f32{0, 150000, 300000, 500000}
-VALUES :: [4]f32{0.5, 1, 0.8, 0.2}
-AIR :: f32(287) // J/(kg K)
+AXIS :: [4]sim.Real{0, 150000, 300000, 500000}
+VALUES :: [4]sim.Real{0.5, 1, 0.8, 0.2}
+AIR :: sim.Real(287) // J/(kg K)
 
-close :: proc(value, wanted: f32) -> bool {
+close :: proc(value, wanted: sim.Real) -> bool {
 	return abs(value - wanted) <= 1e-5 * max(abs(wanted), 1)
 }
 
@@ -25,11 +25,11 @@ curve_follows_its_points :: proc(test: ^testing.T) {
 // odd inputs still land on the curve, never past its ends
 @(test)
 curve_holds_odd_inputs :: proc(test: ^testing.T) {
-	testing.expect_value(test, sim.sample_curve(AXIS, VALUES, math.inf_f32(-1)), 0.5)
-	testing.expect_value(test, sim.sample_curve(AXIS, VALUES, math.inf_f32(1)), 0.2)
-	value := sim.sample_curve(AXIS, VALUES, math.nan_f32())
+	testing.expect_value(test, sim.sample_curve(AXIS, VALUES, sim.Real(math.inf_f64(-1))), 0.5)
+	testing.expect_value(test, sim.sample_curve(AXIS, VALUES, sim.Real(math.inf_f64(1))), 0.2)
+	value := sim.sample_curve(AXIS, VALUES, sim.Real(math.nan_f64()))
 	testing.expect(test, value >= 0.2 && value <= 1, "nan left the curve")
-	testing.expect_value(test, sim.sample_curve([2]f32{0, 1}, [2]f32{3, 7}, 0.25), 4)
+	testing.expect_value(test, sim.sample_curve([2]sim.Real{0, 1}, [2]sim.Real{3, 7}, 0.25), 4)
 }
 
 fresh :: proc() -> sim.Gas {

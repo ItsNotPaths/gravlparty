@@ -20,27 +20,27 @@ Mounted_Part :: enum {
 
 // Free inside a window, a spring past it; pushed past its give it drags the window along, like a worn latch.
 Hinge_Stop :: struct {
-	centre:     f32, // rad, where the window starts
-	half_width: f32, // rad
-	stiffness:  f32, // N m/rad
-	damping:    f32, // N m s/rad
-	give:       f32, // rad past the window before it drags
+	centre:     Real, // rad, where the window starts
+	half_width: Real, // rad
+	stiffness:  Real, // N m/rad
+	damping:    Real, // N m s/rad
+	give:       Real, // rad past the window before it drags
 }
 
 // Car frame, from the centre of gravity, at angle 0.
 Hinge :: struct {
-	axis:        [3]f32, // unit
-	point:       [3]f32, // m
-	lever:       [3]f32, // m from the hinge to the part's centre
-	rest:        quaternion128, // the part's orientation
-	face_normal: [3]f32, // the side the air pushes on
-	face_area:   f32, // m2
-	least:       f32, // rad
-	most:        f32, // rad
-	start:       f32, // rad
-	restitution: f32, // share of its speed the part bounces back off a limit with
-	inertia:     f32, // kg m2 about the axis
-	mass:        f32, // kg
+	axis:        [3]Real, // unit
+	point:       [3]Real, // m
+	lever:       [3]Real, // m from the hinge to the part's centre
+	rest:        Quaternion, // the part's orientation
+	face_normal: [3]Real, // the side the air pushes on
+	face_area:   Real, // m2
+	least:       Real, // rad
+	most:        Real, // rad
+	start:       Real, // rad
+	restitution: Real, // share of its speed the part bounces back off a limit with
+	inertia:     Real, // kg m2 about the axis
+	mass:        Real, // kg
 	stop:        Maybe(Hinge_Stop),
 	starts_free: bool, // the exhaust swings from the start
 	break_chain: bool, // the exhaust: a touch swings it, never tears it off
@@ -56,9 +56,9 @@ Hinge_Phase :: enum {
 
 Hinge_State :: struct {
 	phase:       Hinge_Phase,
-	angle:       f32, // rad
-	speed:       f32, // rad/s
-	stop_centre: f32, // rad, where the stop's window has been dragged to
+	angle:       Real, // rad
+	speed:       Real, // rad/s
+	stop_centre: Real, // rad, where the stop's window has been dragged to
 }
 
 HINGE_FRICTION :: 0.3 // N m, while it swings; the original had none at rest
@@ -67,13 +67,13 @@ AIR_STILL :: 0.001 // m/s, slower is no wind
 
 // The original started a free part at its most angle where it meant to start it at its start angle.
 rest_hinge :: proc(hinge: Hinge) -> Hinge_State {
-	stop_centre: f32
+	stop_centre: Real
 	if stop, has := hinge.stop.?; has do stop_centre = stop.centre
 	return {phase = .Swinging if hinge.starts_free else .Latched, angle = hinge.start, stop_centre = stop_centre}
 }
 
 // A swinging part feels the car's acceleration at its hinge, gravity, the car's turning and the air.
-step_hinge :: proc(hinge: Hinge, state: ^Hinge_State, car: Body_State, step: f32) {
+step_hinge :: proc(hinge: Hinge, state: ^Hinge_State, car: Body_State, step: Real) {
 	if state.phase != .Swinging do return
 	to_car := linalg.quaternion_inverse(car.orientation)
 	turn := quaternion_about_axis(state.angle, hinge.axis)
@@ -81,7 +81,7 @@ step_hinge :: proc(hinge: Hinge, state: ^Hinge_State, car: Body_State, step: f32
 
 	// the original took the car's acceleration at its centre, not at the hinge
 	hinge_point := car.position + linalg.quaternion_mul_vector3(car.orientation, hinge.point)
-	felt := linalg.quaternion_mul_vector3(to_car, point_acceleration(car, hinge_point) - [3]f32{0, 0, -GRAVITY})
+	felt := linalg.quaternion_mul_vector3(to_car, point_acceleration(car, hinge_point) - [3]Real{0, 0, -GRAVITY})
 	torque := -hinge.mass * linalg.dot(hinge.axis, linalg.cross(lever, felt))
 
 	speed := linalg.length(car.velocity)
@@ -110,8 +110,8 @@ step_hinge :: proc(hinge: Hinge, state: ^Hinge_State, car: Body_State, step: f32
 	state.angle, state.speed = angle, swing
 }
 
-stop_torque :: proc(stop: Hinge_Stop, centre: ^f32, angle, speed: f32) -> f32 {
-	over: f32
+stop_torque :: proc(stop: Hinge_Stop, centre: ^Real, angle, speed: Real) -> Real {
+	over: Real
 	if angle > centre^ + stop.half_width {
 		over = min(angle - (centre^ + stop.half_width), stop.give)
 		centre^ = max(centre^, angle - stop.half_width - stop.give)
@@ -127,10 +127,10 @@ HINGE_HOLD :: 2000.0 // N s, the push along its axis a hinge holds; past it the 
 
 // What a swinging part meets: normal the way out for the part; depth < 0 a gap.
 Part_Touch :: struct {
-	point:    [3]f32,
-	normal:   [3]f32,
-	depth:    f32, // m
-	velocity: [3]f32, // m/s, the other side's at point
+	point:    [3]Real,
+	normal:   [3]Real,
+	depth:    Real, // m
+	velocity: [3]Real, // m/s, the other side's at point
 	bounce:   Bounce,
 }
 
@@ -139,7 +139,7 @@ Part_Touch :: struct {
 // past HINGE_HOLD (a door dragged on the ground). The original left the part's give out, so every touch flung the
 // part at its top speed, and it gave the car the push along the axis up to HINGE_HOLD (a scraped door lifted the car
 // as it tore); here the car feels none of it. Friction is left out.
-hinge_touch :: proc(hinge: Hinge, state: ^Hinge_State, car: Body, car_state: Body_State, touch: Part_Touch, step: f32) {
+hinge_touch :: proc(hinge: Hinge, state: ^Hinge_State, car: Body, car_state: Body_State, touch: Part_Touch, step: Real) {
 	if state.phase != .Swinging do return
 	axis := linalg.quaternion_mul_vector3(car_state.orientation, hinge.axis)
 	arm := touch.point - (car_state.position + linalg.quaternion_mul_vector3(car_state.orientation, hinge.point))
@@ -154,15 +154,15 @@ hinge_touch :: proc(hinge: Hinge, state: ^Hinge_State, car: Body, car_state: Bod
 }
 
 // The part's centre and orientation in the car frame, for drawing it.
-hinge_pose :: proc(hinge: Hinge, state: Hinge_State) -> (position: [3]f32, orientation: quaternion128) {
+hinge_pose :: proc(hinge: Hinge, state: Hinge_State) -> (position: [3]Real, orientation: Quaternion) {
 	turn := quaternion_about_axis(state.angle, hinge.axis)
 	return hinge.point + linalg.quaternion_mul_vector3(turn, hinge.lever), turn * hinge.rest
 }
 
 // Car frame, from the centre of gravity.
 Mount :: struct {
-	point: [3]f32, // m
-	mass:  f32, // kg
+	point: [3]Real, // m
+	mass:  Real, // kg
 	hull:  Hull, // from the mount point, turned as the car
 	sleep: Maybe(Sleep_Rule), // torn off
 }
@@ -175,20 +175,20 @@ Mount_Phase :: enum {
 
 Mount_State :: struct {
 	phase:    Mount_Phase,
-	offset:   [3]f32, // m from the mount point, car frame
-	velocity: [3]f32, // m/s, car frame
+	offset:   [3]Real, // m from the mount point, car frame
+	velocity: [3]Real, // m/s, car frame
 }
 
 MOUNT_STIFFNESS :: 1000.0 // per s2
 MOUNT_DAMPING :: 10.0 // per s
-MOUNT_LOW :: [3]f32{-0.02, -0.02, -0.03} // m the part can sag from its mount
-MOUNT_HIGH :: [3]f32{0.02, 0.005, 0.01} // m
+MOUNT_LOW :: [3]Real{-0.02, -0.02, -0.03} // m the part can sag from its mount
+MOUNT_HIGH :: [3]Real{0.02, 0.005, 0.01} // m
 
 // A loose part on its mount point (car frame, from the centre of gravity) wobbles with the car.
-step_mount :: proc(mount: Mount, state: ^Mount_State, car: Body_State, step: f32) {
+step_mount :: proc(mount: Mount, state: ^Mount_State, car: Body_State, step: Real) {
 	if state.phase != .Loose do return
 	world_point := car.position + linalg.quaternion_mul_vector3(car.orientation, mount.point)
-	felt := linalg.quaternion_mul_vector3(linalg.quaternion_inverse(car.orientation), [3]f32{0, 0, -GRAVITY} - point_acceleration(car, world_point))
+	felt := linalg.quaternion_mul_vector3(linalg.quaternion_inverse(car.orientation), [3]Real{0, 0, -GRAVITY} - point_acceleration(car, world_point))
 	state.velocity += (felt - MOUNT_STIFFNESS * state.offset - MOUNT_DAMPING * state.velocity) * step
 	state.offset += state.velocity * step
 	held := linalg.clamp(state.offset, MOUNT_LOW, MOUNT_HIGH)

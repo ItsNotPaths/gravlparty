@@ -5,7 +5,7 @@ import sim "../../rbr"
 
 // Two made-up cars on flat gravel, seats 0 and 1, driving; end_sim after.
 @(private = "file")
-two_cars :: proc(test: ^testing.T, first, second: [3]f32) -> (world: ^sim.Sim, seated: bool) {
+two_cars :: proc(test: ^testing.T, first, second: [3]sim.Real) -> (world: ^sim.Sim, seated: bool) {
 	car := made_up_car()
 	state := sim.rest_car(car^, .Full, first, 1)
 	state.recovery.phase = sim.Driving{}
@@ -55,7 +55,7 @@ a_hit_between_two_cars_reaches_both :: proc(test: ^testing.T) {
 	for _ in 0 ..< 150 do sim.step(world, {}) // settle on the wheels
 	seat_of(world, 0).state.body.velocity = {0, -8, 0}
 	seat_of(world, 1).state.body.velocity = {0, 8, 0}
-	struck: [2]f32
+	struck: [2]sim.Real
 	for _ in 0 ..< 150 {
 		sim.step(world, {})
 		for index in 0 ..< 2 {
