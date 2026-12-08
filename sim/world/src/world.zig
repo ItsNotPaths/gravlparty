@@ -9,7 +9,8 @@ const std = @import("std");
 const abi = @import("abi.zig");
 const body_model = @import("body.zig");
 const pack = @import("pack.zig");
-const Level = @import("level.zig").Level;
+const level_model = @import("level.zig");
+const Level = level_model.Level;
 const mesh_model = @import("mesh.zig");
 const hull_model = @import("hull.zig");
 const vec = @import("vec.zig");
@@ -575,6 +576,10 @@ pub const World = struct {
     // a level handed over as triangles. On an error the old level stays
     pub fn setTriangles(world: *World, triangles: []const mesh_model.Triangle, surfaces: []const contact.Surface) !void {
         try world.level.setTriangles(triangles, surfaces);
+    }
+
+    pub fn installLevel(world: *World, build: level_model.Build) void {
+        world.level.install(build);
     }
 
     pub fn remove(world: *World, slot: usize) void {

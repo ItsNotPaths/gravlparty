@@ -10,6 +10,7 @@ const mesh_model = @import("mesh.zig");
 const contact = @import("contact.zig");
 const solver = @import("solver.zig");
 const world_model = @import("world.zig");
+const level_model = @import("level.zig");
 
 const World = world_model.World;
 const max_loose = world_model.max_loose;
@@ -176,33 +177,68 @@ pub const LevelSurface = extern struct { friction: Real, softness: Real }; // so
 // friction not finite or negative; a softness not over 0; more than max_level_cells grid cells
 pub export fn world_set_triangles(world: ?*World, triangles: ?[*]const LevelTriangle, count: u32, surfaces: ?[*]const LevelSurface, surface_count: u32) bool {
     const target = world orelse return false;
-    const given = (triangles orelse return false)[0..count];
-    const given_surfaces = (surfaces orelse return false)[0..surface_count];
-    if (count == 0 or count > max_level_triangles or surface_count == 0 or surface_count > max_level_surfaces) return false;
-    const own_surfaces = allocator.alloc(contact.Surface, surface_count) catch return false;
+    const build = buildLevel(triangles, count, surfaces, surface_count) orelse return false;
+    target.installLevel(build);
+    return true;
+}
+
+// a level as world_set_triangles takes it, built apart from any world, on any thread, for world_install_level; null:
+// what world_set_triangles refuses, or no memory
+pub export fn world_build_level(triangles: ?[*]const LevelTriangle, count: u32, surfaces: ?[*]const LevelSurface, surface_count: u32) ?*level_model.Build {
+    const build = buildLevel(triangles, count, surfaces, surface_count) orelse return null;
+    const own = allocator.create(level_model.Build) catch {
+        var dropped = build;
+        dropped.deinit();
+        return null;
+    };
+    own.* = build;
+    return own;
+}
+
+// the built level in place of the world's, the old one freed; the build is the world's after, never freed by the
+// caller. false: a null pointer
+pub export fn world_install_level(world: ?*World, build: ?*level_model.Build) bool {
+    const target = world orelse return false;
+    const given = build orelse return false;
+    target.installLevel(given.*);
+    allocator.destroy(given);
+    return true;
+}
+
+// a built level never installed, freed
+pub export fn world_free_level(build: ?*level_model.Build) void {
+    const given = build orelse return;
+    given.deinit();
+    allocator.destroy(given);
+}
+
+fn buildLevel(triangles: ?[*]const LevelTriangle, count: u32, surfaces: ?[*]const LevelSurface, surface_count: u32) ?level_model.Build {
+    const given = (triangles orelse return null)[0..count];
+    const given_surfaces = (surfaces orelse return null)[0..surface_count];
+    if (count == 0 or count > max_level_triangles or surface_count == 0 or surface_count > max_level_surfaces) return null;
+    const own_surfaces = allocator.alloc(contact.Surface, surface_count) catch return null;
     defer allocator.free(own_surfaces);
     for (given_surfaces, own_surfaces) |surface, *own| {
-        if (!(std.math.isFinite(surface.friction) and surface.friction >= 0 and surface.softness > 0)) return false; // NaN fails
+        if (!(std.math.isFinite(surface.friction) and surface.friction >= 0 and surface.softness > 0)) return null; // NaN fails
         own.* = .{ .friction = surface.friction, .softness = surface.softness };
     }
-    const own_triangles = allocator.alloc(mesh_model.Triangle, count) catch return false;
+    const own_triangles = allocator.alloc(mesh_model.Triangle, count) catch return null;
     defer allocator.free(own_triangles);
     var cells: u64 = 0;
     for (given, own_triangles) |triangle, *own| {
-        if (triangle.surface >= surface_count) return false;
+        if (triangle.surface >= surface_count) return null;
         var corners: [3]V3 = undefined;
         for (triangle.corners, &corners) |corner, *out| {
-            for (corner) |value| if (!(@abs(value) <= max_level_extent)) return false; // NaN fails
+            for (corner) |value| if (!(@abs(value) <= max_level_extent)) return null; // NaN fails
             out.* = corner;
         }
         const area = vec.cross(corners[1] - corners[0], corners[2] - corners[0]);
-        if (!(vec.dot(area, area) > 0)) return false;
+        if (!(vec.dot(area, area) > 0)) return null;
         own.* = .fromCorners(corners, @intCast(triangle.surface));
         cells += own.cellCount();
-        if (cells > max_level_cells) return false;
+        if (cells > max_level_cells) return null;
     }
-    target.setTriangles(own_triangles, own_surfaces) catch return false;
-    return true;
+    return level_model.Build.init(own_triangles, own_surfaces) catch null;
 }
 
 pub const max_cast_length = 1000; // m: a cast walks the grid cells under it
