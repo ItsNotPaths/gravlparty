@@ -7,6 +7,7 @@ const vec = @import("vec.zig");
 const contact = @import("contact.zig");
 
 const V3 = vec.V3;
+const Real = vec.Real;
 const splat = vec.splat;
 const dot = vec.dot;
 const cross = vec.cross;
@@ -19,7 +20,7 @@ pub const pair_friction = 0.2;
 // a pair that the solve pushed apart, indexing the bodies given: impulse N s, the sum of its normal rows; point and
 // normal: its contacts' mean, the normal the way out for first; speed m/s, closing along it before the solve. Each
 // game's damage reads where its car was struck
-pub const Hit = extern struct { first: u32, second: u32, impulse: f32, speed: f32, point: [3]f32, normal: [3]f32 };
+pub const Hit = extern struct { first: u32, second: u32, impulse: Real, speed: Real, point: [3]Real, normal: [3]Real };
 
 const constraint_mixing = 0.01;
 const error_reduction = 0.2;
@@ -76,7 +77,7 @@ pub fn FixedScratch(comptime contacts: usize, comptime bodies: usize) type {
 // a soft normal row per contact, then one friction patch per run of pairs with the same two bodies on the same
 // surface, bound by the friction times the patch's normal sum. Then the position pass. The hits go in out, in pair order, up to its length.
 // scratch holds at least the pairs and the bodies
-pub fn solve(bodies: []const Body, pairs: []const Pair, dt: f32, scratch: Scratch, out: []Hit) []Hit {
+pub fn solve(bodies: []const Body, pairs: []const Pair, dt: Real, scratch: Scratch, out: []Hit) []Hit {
     std.debug.assert(pairs.len <= scratch.rows.len and bodies.len <= scratch.ghosts.len);
     if (pairs.len == 0) return out[0..0];
     const rows = scratch.rows;
@@ -103,7 +104,7 @@ pub fn solve(bodies: []const Body, pairs: []const Pair, dt: f32, scratch: Scratc
     }
     for (patches[0..patch_count]) |*patch| patch.place(pairs, bodies);
     for (0..iterations) |_| for (patches[0..patch_count]) |*patch| {
-        var pressed: f32 = 0;
+        var pressed: Real = 0;
         for (rows[patch.from..patch.to]) |*row| {
             row.relax(bodies, 0, row.high);
             pressed += row.sum;
@@ -113,7 +114,7 @@ pub fn solve(bodies: []const Body, pairs: []const Pair, dt: f32, scratch: Scratc
     project(bodies, pairs, scratch);
     var count: usize = 0;
     for (patches[0..patch_count]) |patch| {
-        var impulse: f32 = 0;
+        var impulse: Real = 0;
         for (rows[patch.from..patch.to]) |row| impulse += row.sum;
         if (impulse <= 0 or count == out.len) continue;
         const pair = pairs[patch.from];
@@ -129,18 +130,18 @@ fn samePatch(pair: Pair, before: Pair) bool {
 }
 
 // N s/m, two softnesses in series; a static's is infinite
-fn softness(first: f32, second: f32) f32 {
+fn softness(first: Real, second: Real) Real {
     return 1 / (1 / first + 1 / second);
 }
 
 // one side of a row as the row sees it
-const Motion = struct { inverse_mass: f32, velocity: V3, angular_velocity: V3, turn: V3 };
+const Motion = struct { inverse_mass: Real, velocity: V3, angular_velocity: V3, turn: V3 };
 
 fn motion(body: Body, angular: V3) Motion {
     return .{ .inverse_mass = body.inverse_mass, .velocity = body.state.velocity, .angular_velocity = body.state.angular_velocity, .turn = inverseInertia(body, angular) };
 }
 
-fn push(body: Body, linear: V3, turn: V3, change: f32) void {
+fn push(body: Body, linear: V3, turn: V3, change: Real) void {
     body.state.velocity += linear * splat(change * body.inverse_mass);
     body.state.angular_velocity += turn * splat(change);
 }
@@ -153,10 +154,10 @@ const Row = struct {
     linear: V3,
     angular_first: V3,
     angular_second: V3,
-    target: f32 = 0, // target speed
-    constraint_mixing: f32 = 0,
-    high: f32 = std.math.inf(f32),
-    sum: f32 = 0,
+    target: Real = 0, // target speed
+    constraint_mixing: Real = 0,
+    high: Real = std.math.inf(Real),
+    sum: Real = 0,
 
     fn at(pair: Pair, bodies: []const Body, point: V3, direction: V3) Row {
         return .{ .first = pair.first, .second = pair.second, .linear = direction, .angular_first = cross(point - bodies[pair.first].state.position, direction), .angular_second = cross(direction, point - bodies[pair.second].state.position) };
@@ -167,7 +168,7 @@ const Row = struct {
     }
 
     // a projected Gauss-Seidel step, as chassis
-    fn relax(row: *Row, bodies: []const Body, low: f32, high: f32) void {
+    fn relax(row: *Row, bodies: []const Body, low: Real, high: Real) void {
         const first = motion(bodies[row.first], row.angular_first);
         const second = motion(bodies[row.second], row.angular_second);
         const denominator = dot(row.linear, row.linear) * (first.inverse_mass + second.inverse_mass) + dot(row.angular_first, first.turn) + dot(row.angular_second, second.turn);
@@ -187,8 +188,8 @@ const Patch = struct {
     rows: [3]Row = undefined,
     point: V3 = splat(0), // the contacts' mean
     normal: V3 = splat(0), // the contacts' mean, the way out for first
-    speed: f32 = 0, // m/s, closing at point along normal
-    friction: f32 = 0,
+    speed: Real = 0, // m/s, closing at point along normal
+    friction: Real = 0,
 
     fn place(patch: *Patch, pairs: []const Pair, bodies: []const Body) void {
         const own = pairs[patch.from..patch.to];

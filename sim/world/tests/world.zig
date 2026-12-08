@@ -8,9 +8,10 @@ const mesh = root.mesh;
 const exports = root.exports;
 const World = root.world.World;
 const expect = std.testing.expect;
+const Real = root.vec.Real;
 const max_slots = 16; // the tests' worlds
 const max_snapshot_size = max_slots * root.world.max_slot_size;
-const dt: f32 = 0.04; // s, the tests' step: D3's
+const dt: Real = 0.04; // s, the tests' step: D3's
 const steps = 150;
 
 // flat ground and a wall across the way ahead, 30 m along -y, facing +y
@@ -31,7 +32,7 @@ const poses = [2]abi.State{
 };
 const taken = [2]usize{ 0, 3 };
 
-fn boxAt(x: f32, y: f32, z: f32) abi.State {
+fn boxAt(x: Real, y: Real, z: Real) abi.State {
     return .{ .position = .{ x, y, z }, .axes = .{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } }, .velocity = @splat(0), .angular_velocity = @splat(0) };
 }
 
@@ -74,7 +75,7 @@ const pack = root.pack;
 
 // the made-up car: the hatch's hull, mass and inertia (sim/data/cars/hatch.zon), hosted. The tests are its host:
 // wheels that hold its height and keep it level, and nothing that drives or brakes it, so it coasts
-const hatch_corners = [7][8][3]f32{
+const hatch_corners = [7][8][3]Real{
     .{ // body, rear right
         .{ -0.7, 1.85, -0.07 }, .{ -0.7, 0.6, -0.07 }, .{ -0.7, 1.85, 0.25 }, .{ -0.7, 0.6, 0.25 },
         .{ 0, 1.85, -0.07 },    .{ 0, 0.6, -0.07 },    .{ 0, 1.85, 0.25 },    .{ 0, 0.6, 0.25 },
@@ -112,7 +113,7 @@ const hatch_pieces = pieces: {
 const hatch: exports.FreeBody = .{ .mass = 1200, .inertia = .{ 1800, 420, 2100 }, .margin = 0.1, .friction = 0.4, .softness = 50000, .pieces = &hatch_pieces, .piece_count = hatch_pieces.len };
 
 // a hatch at pose in an open slot, coasting where it faces (-y in its body frame) at speed, m/s
-fn addHatch(world: *World, slot: usize, pose: abi.State, speed: f32) !void {
+fn addHatch(world: *World, slot: usize, pose: abi.State, speed: Real) !void {
     var moving = pose;
     for (&moving.velocity, pose.axes[1]) |*velocity, forward| velocity.* = -forward * speed;
     try expect(exports.world_add_hosted_car(world, @intCast(slot), &hatch, &moving));
@@ -177,7 +178,7 @@ test "a world of 64 slots, as RBR's: 64 bodies dropped in a row all rest on the 
     var count: u32 = undefined;
     try expect(exports.world_slots(world, &count) and count == 64);
     try world.setTriangles(&level_triangles, &level_surfaces);
-    for (0..64) |slot| try expect(exports.world_add_body(world, @intCast(slot), &box, &boxAt(@as(f32, @floatFromInt(slot % 8)) * 2 - 7, @as(f32, @floatFromInt(slot / 8)) * 2 - 7, 1)));
+    for (0..64) |slot| try expect(exports.world_add_body(world, @intCast(slot), &box, &boxAt(@as(Real, @floatFromInt(slot % 8)) * 2 - 7, @as(Real, @floatFromInt(slot / 8)) * 2 - 7, 1)));
     for (0..60) |_| try expect(exports.world_step(world, dt));
     var size: u32 = undefined;
     try expect(exports.world_snapshot_size(world, &size));
@@ -264,7 +265,7 @@ test "the C ABI refuses null pointers, slots out of range, taken or open slots a
     try expect(!exports.world_get_state(world, 0, null));
     try expect(exports.world_get_state(world, 0, &state));
     try expect(!exports.world_step(world, 0));
-    try expect(!exports.world_step(world, std.math.nan(f32)));
+    try expect(!exports.world_step(world, std.math.nan(Real)));
     try expect(exports.world_step(world, dt));
     try expect(!exports.world_snapshot(world, &bytes, bytes.len)); // too small for one car
     try expect(!exports.world_hits(world, null, 4, &number));
@@ -283,7 +284,7 @@ test "the C ABI refuses null pointers, slots out of range, taken or open slots a
 }
 
 // free bodies: a made-up box the size of a hay bale, 0.5 x 0.4 x 0.9 m with its margin
-const box_corners = [8][3]f32{
+const box_corners = [8][3]Real{
     .{ -0.22, 0.42, -0.17 }, .{ -0.22, -0.42, -0.17 }, .{ -0.22, 0.42, 0.17 }, .{ -0.22, -0.42, 0.17 },
     .{ 0.22, 0.42, -0.17 },  .{ 0.22, -0.42, -0.17 },  .{ 0.22, 0.42, 0.17 },  .{ 0.22, -0.42, 0.17 },
 };
@@ -291,9 +292,9 @@ const box_pieces = [1]exports.Piece{.{ .corners = &box_corners, .corner_count = 
 const box: exports.FreeBody = .{ .mass = 25, .inertia = .{ 2.0, 0.85, 2.2 }, .margin = 0.03, .friction = 0.6, .softness = 1000, .pieces = &box_pieces, .piece_count = 1 };
 const box_rest = 0.22; // m, its centre on the track: half its core, its margin, the track's
 
-fn expectRestsAt(state: abi.State, height: f32) !void {
+fn expectRestsAt(state: abi.State, height: Real) !void {
     try expect(@abs(state.position[2] - height) < 0.03);
-    try expect(@sqrt(@reduce(.Add, @as(@Vector(3, f32), state.velocity) * @as(@Vector(3, f32), state.velocity))) < 0.05);
+    try expect(@sqrt(@reduce(.Add, @as(@Vector(3, Real), state.velocity) * @as(@Vector(3, Real), state.velocity))) < 0.05);
     try expect(state.axes[2][2] > 0.99);
 }
 
@@ -472,17 +473,17 @@ test "the C ABI refuses a free body it cannot step, and places it can't take" {
     try expect(!exports.world_get_loose_state(world, 0, &state)); // open
     try expect(!exports.world_step_loose(null, dt));
     try expect(!exports.world_step_loose(world, 0));
-    try expect(!exports.world_step_loose(world, std.math.inf(f32)));
+    try expect(!exports.world_step_loose(world, std.math.inf(Real)));
 
     var bad_pose = pose;
-    bad_pose.position[0] = std.math.nan(f32);
+    bad_pose.position[0] = std.math.nan(Real);
     try expect(!exports.world_add_body(world, 0, &box, &bad_pose));
-    const nan = std.math.nan(f32);
+    const nan = std.math.nan(Real);
     const empty_piece = [1]exports.Piece{.{ .corners = &box_corners, .corner_count = 0 }};
     const null_piece = [1]exports.Piece{.{ .corners = null, .corner_count = 8 }};
-    const nan_corners = [1][3]f32{.{ nan, 0, 0 }};
+    const nan_corners = [1][3]Real{.{ nan, 0, 0 }};
     const nan_piece = [1]exports.Piece{.{ .corners = &nan_corners, .corner_count = 1 }};
-    const many_corners: [root.contact.max_corners + 1][3]f32 = @splat(.{ 0, 0, 0 });
+    const many_corners: [root.contact.max_corners + 1][3]Real = @splat(.{ 0, 0, 0 });
     const many_piece = [1]exports.Piece{.{ .corners = &many_corners, .corner_count = many_corners.len }};
     var bad = [_]exports.FreeBody{ box, box, box, box, box, box, box, box, box, box, box, box };
     bad[0].pieces = null;
@@ -494,7 +495,7 @@ test "the C ABI refuses a free body it cannot step, and places it can't take" {
     bad[6].mass = 0;
     bad[7].inertia[1] = -1;
     bad[8].softness = 0;
-    bad[9].margin = std.math.inf(f32);
+    bad[9].margin = std.math.inf(Real);
     bad[10].crush_speed = 0;
     bad[11].crush_speed = nan;
     for (&bad) |*body| {
@@ -520,24 +521,24 @@ test "the C ABI refuses a free body it cannot step, and places it can't take" {
 const Into = union(enum) {
     wall,
     fixed_box, // the slab, moved by no push
-    box: f32, // the slab of this mass, kg, solid: its inertia scales with it
+    box: Real, // the slab of this mass, kg, solid: its inertia scales with it
 };
 
-const Flight = struct { car: root.body.State, box: root.body.State, car_mass: f32 };
+const Flight = struct { car: root.body.State, box: root.body.State, car_mass: Real };
 
 // along: it travels where it faces, else along -y. crush_speed: the hatch hull's
-const Start = struct { turn_degrees: f32 = 10, speed: f32 = 12, along: bool = false, crush_speed: f32 = root.hull.default_crush_speed, steps: usize = 60 };
+const Start = struct { turn_degrees: Real = 10, speed: Real = 12, along: bool = false, crush_speed: Real = root.hull.default_crush_speed, steps: usize = 60 };
 
 fn flyInto(into: Into, start: Start) !Flight {
     const turn = std.math.degreesToRadians(start.turn_degrees);
-    const forward = @Vector(3, f32){ @sin(turn), -@cos(turn), 0 };
-    const travel = if (start.along) forward else @Vector(3, f32){ 0, -1, 0 };
-    var car_state: root.body.State = .{ .position = .{ 0.3, -24, 2 }, .axes = .{ .{ @cos(turn), @sin(turn), 0 }, .{ -@sin(turn), @cos(turn), 0 }, .{ 0, 0, 1 } }, .velocity = travel * @as(@Vector(3, f32), @splat(start.speed)), .angular_velocity = @splat(0) };
+    const forward = @Vector(3, Real){ @sin(turn), -@cos(turn), 0 };
+    const travel = if (start.along) forward else @Vector(3, Real){ 0, -1, 0 };
+    var car_state: root.body.State = .{ .position = .{ 0.3, -24, 2 }, .axes = .{ .{ @cos(turn), @sin(turn), 0 }, .{ -@sin(turn), @cos(turn), 0 }, .{ 0, 0, 1 } }, .velocity = travel * @as(@Vector(3, Real), @splat(start.speed)), .angular_velocity = @splat(0) };
     var wall = try root.mesh.Mesh.init(abi.allocator, &wall_triangles);
     defer wall.deinit();
     var level_pose = root.contact.still;
-    const slab = [8]@Vector(3, f32){ .{ -50, -0.5, -2.5 }, .{ 50, -0.5, -2.5 }, .{ -50, 0.5, -2.5 }, .{ 50, 0.5, -2.5 }, .{ -50, -0.5, 2.5 }, .{ 50, -0.5, 2.5 }, .{ -50, 0.5, 2.5 }, .{ 50, 0.5, 2.5 } };
-    const pieces = [1][]const @Vector(3, f32){&slab};
+    const slab = [8]@Vector(3, Real){ .{ -50, -0.5, -2.5 }, .{ 50, -0.5, -2.5 }, .{ -50, 0.5, -2.5 }, .{ 50, 0.5, -2.5 }, .{ -50, -0.5, 2.5 }, .{ 50, -0.5, 2.5 }, .{ -50, 0.5, 2.5 }, .{ 50, 0.5, 2.5 } };
+    const pieces = [1][]const @Vector(3, Real){&slab};
     var box_state = root.contact.still;
     box_state.position = .{ 0, -30.5, 2.5 }; // its face at y = -30, as the wall's
     const box_hull = blk: {
@@ -545,8 +546,8 @@ fn flyInto(into: Into, start: Start) !Flight {
         hull.pieces = &pieces;
         break :blk hull;
     };
-    var car_corners: [hatch_corners.len][8]@Vector(3, f32) = undefined;
-    var car_pieces: [hatch_corners.len][]const @Vector(3, f32) = undefined;
+    var car_corners: [hatch_corners.len][8]@Vector(3, Real) = undefined;
+    var car_pieces: [hatch_corners.len][]const @Vector(3, Real) = undefined;
     for (&car_corners, &car_pieces, hatch_corners) |*corners, *piece, given| {
         for (corners, given) |*corner, value| corner.* = value;
         piece.* = corners;
@@ -574,8 +575,8 @@ fn flyInto(into: Into, start: Start) !Flight {
 }
 
 // the 100 x 1 x 5 m slab as a solid of the mass
-fn slabOf(mass: f32, hull: root.hull.Hull, state: *root.body.State) root.contact.Body {
-    const inertia = @Vector(3, f32){ 1 + 25, 100 * 100 + 25, 100 * 100 + 1 } * @as(@Vector(3, f32), @splat(mass / 12));
+fn slabOf(mass: Real, hull: root.hull.Hull, state: *root.body.State) root.contact.Body {
+    const inertia = @Vector(3, Real){ 1 + 25, 100 * 100 + 25, 100 * 100 + 1 } * @as(@Vector(3, Real), @splat(mass / 12));
     return .of(.{ .mass = mass, .inertia = inertia }, hull, state, .free);
 }
 
@@ -593,14 +594,14 @@ test "a car hits a wall, a box of the same face that nothing moves and a very he
 // heavier the slab, the more the car comes back off it, until it comes off as off the wall
 test "a car into the same slab at rising masses keeps its momentum and comes off it more, to the wall's" {
     const wall = (try flyInto(.wall, .{})).car;
-    var last_rebound = -std.math.inf(f32);
-    var last_gap = std.math.inf(f32);
-    var lightest_speed: f32 = undefined;
-    for ([_]f32{ 1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8 }, 0..) |mass, index| {
+    var last_rebound = -std.math.inf(Real);
+    var last_gap = std.math.inf(Real);
+    var lightest_speed: Real = undefined;
+    for ([_]Real{ 1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8 }, 0..) |mass, index| {
         const flight = try flyInto(.{ .box = mass }, .{});
         const brought = flight.car_mass * 12;
-        const momentum = flight.car.velocity * @as(@Vector(3, f32), @splat(flight.car_mass)) + flight.box.velocity * @as(@Vector(3, f32), @splat(mass));
-        try expect(@reduce(.Max, @abs(momentum - @Vector(3, f32){ 0, -brought, 0 })) < 1e-4 * brought);
+        const momentum = flight.car.velocity * @as(@Vector(3, Real), @splat(flight.car_mass)) + flight.box.velocity * @as(@Vector(3, Real), @splat(mass));
+        try expect(@reduce(.Max, @abs(momentum - @Vector(3, Real){ 0, -brought, 0 })) < 1e-4 * brought);
         const rebound = flight.car.velocity[1]; // along +y: back off the slab
         try expect(rebound >= last_rebound);
         last_rebound = rebound;
@@ -615,20 +616,20 @@ test "a car into the same slab at rising masses keeps its momentum and comes off
 
 // level props: a 0.6 x 0.6 x 1.2 m post, tall enough for the hatch's hull to meet, of a mass, sleeping again after
 // 0.5 s under 0.1 m/s and 0.1 rad/s
-const post_corners = [8][3]f32{
+const post_corners = [8][3]Real{
     .{ -0.3, -0.3, -0.6 }, .{ 0.3, -0.3, -0.6 }, .{ -0.3, 0.3, -0.6 }, .{ 0.3, 0.3, -0.6 },
     .{ -0.3, -0.3, 0.6 },  .{ 0.3, -0.3, 0.6 },  .{ -0.3, 0.3, 0.6 },  .{ 0.3, 0.3, 0.6 },
 };
 const post_pieces = [1]exports.Piece{.{ .corners = &post_corners, .corner_count = post_corners.len }};
 const post_rest = 0.65; // m, its centre on the track: half its core, its margin, the track's
 
-fn propModel(mass: f32) exports.PropModel {
-    const inertia = @Vector(3, f32){ 0.36 + 1.44, 0.36 + 1.44, 0.36 + 0.36 } * @as(@Vector(3, f32), @splat(mass / 12));
+fn propModel(mass: Real) exports.PropModel {
+    const inertia = @Vector(3, Real){ 0.36 + 1.44, 0.36 + 1.44, 0.36 + 0.36 } * @as(@Vector(3, Real), @splat(mass / 12));
     const body: exports.FreeBody = .{ .mass = mass, .inertia = inertia, .margin = 0.03, .friction = 0.6, .softness = 1000, .pieces = &post_pieces, .piece_count = 1 };
     return .{ .body = body, .settle = .{ .settle = @backingInt(exports.Settle.after), .delay = 0.5, .speed = 0.1, .spin = 0.1 }, .ground = true, .loose = false };
 }
 
-fn placeAt(model: u32, x: f32, y: f32, z: f32) exports.PropPlacement {
+fn placeAt(model: u32, x: Real, y: Real, z: Real) exports.PropPlacement {
     return .{ .model = model, .position = .{ x, y, z }, .axes = .{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } } };
 }
 
@@ -647,12 +648,12 @@ fn coastAtProps(world: *World, models: []const exports.PropModel, placements: []
     try expect(exports.world_set_props(world, models.ptr, @intCast(models.len), placements.ptr, @intCast(placements.len)));
 }
 
-fn carSpeed(world: *const World) f32 {
+fn carSpeed(world: *const World) Real {
     return -world.slots[0].hosted.state.velocity[1];
 }
 
 test "a car wakes a sleeping prop into a slot: a light one is shoved along, a heavy one stops it" {
-    for ([_]f32{ 25, 4000 }) |mass| {
+    for ([_]Real{ 25, 4000 }) |mass| {
         var world = try World.init(max_slots);
         defer world.deinit();
         try coastAtProps(&world, &.{propModel(mass)}, &.{placeAt(0, 0, -8, post_rest)});
@@ -684,7 +685,7 @@ test "with no slot open a prop stays asleep, a static the car stops at, and the 
     var world = try World.init(1); // the car's
     defer world.deinit();
     try coastAtProps(&world, &.{propModel(25)}, &.{placeAt(0, 0, -8, post_rest)});
-    var struck: f32 = 0;
+    var struck: Real = 0;
     for (0..50) |_| {
         stepHatches(&world);
         var hits: [8]root.world.PropHit = undefined;
@@ -846,7 +847,7 @@ test "the C ABI releases only a held prop, at a pose a step can take, into an op
     try expect(exports.world_add_held_props(&world, &[2]exports.PropModel{ propModel(25), propModel(25) }, 2, &first));
 
     var broken = boxAt(0, 0, 2);
-    broken.position[0] = std.math.nan(f32);
+    broken.position[0] = std.math.nan(Real);
     try expect(!exports.world_release_prop(&world, first, &broken));
     try expect(!exports.world_release_prop(&world, first + 2, &boxAt(0, 0, 2))); // past the props
     try expect(!exports.world_release_prop(&world, first, null));
@@ -873,7 +874,7 @@ test "a prop shoved into another wakes it" {
     var world = try World.init(max_slots);
     defer world.deinit();
     var placements: [5]exports.PropPlacement = undefined;
-    for (&placements, 0..) |*placement, index| placement.* = placeAt(0, 0, -8 - 1.0 * @as(f32, @floatFromInt(index)), post_rest);
+    for (&placements, 0..) |*placement, index| placement.* = placeAt(0, 0, -8 - 1.0 * @as(Real, @floatFromInt(index)), post_rest);
     try coastAtProps(&world, &.{propModel(25)}, &placements);
     var woken: usize = 0;
     for (0..40) |_| stepHatches(&world);
@@ -1126,7 +1127,7 @@ test "the C ABI refuses props it cannot step and a prop's slot to remove" {
     past[0].model = 1;
     try expect(!exports.world_set_props(&world, &good, 1, &past, 1));
     var not_finite = at;
-    not_finite[0].position[0] = std.math.nan(f32);
+    not_finite[0].position[0] = std.math.nan(Real);
     try expect(!exports.world_set_props(&world, &good, 1, &not_finite, 1));
     var bad_settle = good;
     bad_settle[0].settle.settle = 2;
@@ -1152,8 +1153,8 @@ test "the C ABI refuses props it cannot step and a prop's slot to remove" {
 }
 
 // positions m, velocities m/s and spins rad/s within tolerance
-fn expectNear(first: root.body.State, second: root.body.State, tolerance: f32) !void {
-    for ([_][2]@Vector(3, f32){ .{ first.position, second.position }, .{ first.velocity, second.velocity }, .{ first.angular_velocity, second.angular_velocity } }) |both| {
+fn expectNear(first: root.body.State, second: root.body.State, tolerance: Real) !void {
+    for ([_][2]@Vector(3, Real){ .{ first.position, second.position }, .{ first.velocity, second.velocity }, .{ first.angular_velocity, second.angular_velocity } }) |both| {
         try expect(@reduce(.Max, @abs(both[0] - both[1])) < tolerance);
     }
 }
@@ -1161,10 +1162,10 @@ fn expectNear(first: root.body.State, second: root.body.State, tolerance: f32) !
 test "a level handed over as triangles holds bodies up, each surface with its own friction" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    const surfaces = [_]exports.LevelSurface{ .{ .friction = 0.1, .softness = std.math.inf(f32) }, .{ .friction = 1.0, .softness = std.math.inf(f32) } };
+    const surfaces = [_]exports.LevelSurface{ .{ .friction = 0.1, .softness = std.math.inf(Real) }, .{ .friction = 1.0, .softness = std.math.inf(Real) } };
     const triangles = strips(1);
     try expect(exports.world_set_triangles(&world, &triangles, triangles.len, &surfaces, surfaces.len));
-    for ([_]f32{ -10, 10 }, 0..) |x, slot| {
+    for ([_]Real{ -10, 10 }, 0..) |x, slot| {
         var sliding = boxAt(x, 0, box_rest);
         sliding.velocity[1] = -5;
         try expect(exports.world_add_body(&world, @intCast(slot), &box, &sliding));
@@ -1182,7 +1183,7 @@ test "a level handed over as triangles holds bodies up, each surface with its ow
 test "the C ABI refuses triangles it cannot file and changes nothing" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    const surfaces = [_]exports.LevelSurface{.{ .friction = 0.5, .softness = std.math.inf(f32) }};
+    const surfaces = [_]exports.LevelSurface{.{ .friction = 0.5, .softness = std.math.inf(Real) }};
     const good = strips(0);
     try expect(!exports.world_set_triangles(null, &good, good.len, &surfaces, 1));
     try expect(!exports.world_set_triangles(&world, null, good.len, &surfaces, 1));
@@ -1194,7 +1195,7 @@ test "the C ABI refuses triangles it cannot file and changes nothing" {
     past[0].surface = 1;
     try expect(!exports.world_set_triangles(&world, &past, past.len, &surfaces, 1));
     var not_finite = good;
-    not_finite[1].corners[2][0] = std.math.nan(f32);
+    not_finite[1].corners[2][0] = std.math.nan(Real);
     try expect(!exports.world_set_triangles(&world, &not_finite, not_finite.len, &surfaces, 1));
     var far = good;
     far[1].corners[2][0] = 2 * exports.max_level_extent;
@@ -1204,13 +1205,13 @@ test "the C ABI refuses triangles it cannot file and changes nothing" {
     try expect(!exports.world_set_triangles(&world, &no_area, no_area.len, &surfaces, 1));
     const huge = [1]exports.LevelTriangle{.{ .corners = .{ .{ -1e5, -1e5, 0 }, .{ 1e5, -1e5, 0 }, .{ 0, 1e5, 0 } }, .surface = 0 }}; // 625 million cells
     try expect(!exports.world_set_triangles(&world, &huge, 1, &surfaces, 1));
-    for ([_]exports.LevelSurface{ .{ .friction = -0.1, .softness = 1 }, .{ .friction = std.math.inf(f32), .softness = 1 }, .{ .friction = 0.5, .softness = 0 }, .{ .friction = 0.5, .softness = std.math.nan(f32) } }) |bad| {
+    for ([_]exports.LevelSurface{ .{ .friction = -0.1, .softness = 1 }, .{ .friction = std.math.inf(Real), .softness = 1 }, .{ .friction = 0.5, .softness = 0 }, .{ .friction = 0.5, .softness = std.math.nan(Real) } }) |bad| {
         try expect(!exports.world_set_triangles(&world, &good, good.len, &.{bad}, 1));
     }
     try expect(world.level.mesh == null); // nothing changed
 }
 
-fn castDown(world: *World, x: f32, y: f32) !exports.WorldCast {
+fn castDown(world: *World, x: Real, y: Real) !exports.WorldCast {
     var hit: exports.WorldCast = undefined;
     var found: bool = undefined;
     try expect(exports.world_cast(world, &.{ x, y, 3 }, &.{ x, y, -1 }, &hit, &found));
@@ -1223,7 +1224,7 @@ const box_top = box_rest + 0.17 + 0.03; // its core's top and its margin
 test "a cast finds the nearest face: the level's triangle, a body's top with its motion, a sleeping prop" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    const surfaces = [_]exports.LevelSurface{.{ .friction = 0.5, .softness = std.math.inf(f32) }};
+    const surfaces = [_]exports.LevelSurface{.{ .friction = 0.5, .softness = std.math.inf(Real) }};
     const triangles = strips(0);
     try expect(exports.world_set_triangles(&world, &triangles, triangles.len, &surfaces, 1));
     try expect(exports.world_set_props(&world, &[_]exports.PropModel{propModel(25)}, 1, &[_]exports.PropPlacement{placeAt(0, 5, 5, post_rest)}, 1));
@@ -1284,7 +1285,7 @@ test "casts go through a prop that is no ground, asleep and awake, and find one 
 test "a slot's own body is never its ground, and it stands only on kinds it meets" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    const surfaces = [_]exports.LevelSurface{.{ .friction = 0.5, .softness = std.math.inf(f32) }};
+    const surfaces = [_]exports.LevelSurface{.{ .friction = 0.5, .softness = std.math.inf(Real) }};
     const triangles = strips(0);
     try expect(exports.world_set_triangles(&world, &triangles, triangles.len, &surfaces, 1));
     try expect(exports.world_add_body(&world, 0, &box, &boxAt(0, 0, box_rest)));
@@ -1305,7 +1306,7 @@ test "a slot's own body is never its ground, and it stands only on kinds it meet
     try expect(!exports.world_cast(&world, null, &.{ 0, 0, -1 }, &hit, &found));
     try expect(!exports.world_cast(&world, &.{ 0, 0, 1 }, &.{ 0, 0, -1 }, null, &found));
     try expect(!exports.world_cast(&world, &.{ 0, 0, 1 }, &.{ 0, 0, -1 }, &hit, null));
-    try expect(!exports.world_cast(&world, &.{ std.math.nan(f32), 0, 1 }, &.{ 0, 0, -1 }, &hit, &found));
+    try expect(!exports.world_cast(&world, &.{ std.math.nan(Real), 0, 1 }, &.{ 0, 0, -1 }, &hit, &found));
     try expect(!exports.world_cast(&world, &.{ 0, 0, 1 }, &.{ 0, 0, -1 - exports.max_cast_length }, &hit, &found));
     try expect(!exports.world_cast_for_slot(&world, 2, &.{ 0, 0, 1 }, &.{ 0, 0, -1 }, &hit, &found)); // open
     try expect(!exports.world_cast_for_slot(&world, max_slots, &.{ 0, 0, 1 }, &.{ 0, 0, -1 }, &hit, &found));
@@ -1325,7 +1326,7 @@ fn allOn(touches: []const exports.WorldTouch, on: exports.CastOn, index: u32) bo
 test "a body's touches: the level's triangle, a slot's body with its motion, a sleeping prop; never its own slot's, and nothing moves" {
     var world = try World.init(max_slots);
     defer world.deinit();
-    const surfaces = [_]exports.LevelSurface{.{ .friction = 0.5, .softness = std.math.inf(f32) }};
+    const surfaces = [_]exports.LevelSurface{.{ .friction = 0.5, .softness = std.math.inf(Real) }};
     const triangles = strips(0);
     try expect(exports.world_set_triangles(&world, &triangles, triangles.len, &surfaces, 1));
     try expect(exports.world_set_props(&world, &[_]exports.PropModel{propModel(25)}, 1, &[_]exports.PropPlacement{placeAt(0, 5, 5, post_rest)}, 1));
@@ -1373,9 +1374,9 @@ test "the C ABI refuses touches it cannot find" {
     try expect(!exports.world_touches(&world, 0, &box, &pose, dt, &buffer, buffer.len, null));
     try expect(!exports.world_touches(&world, 1, &box, &pose, dt, &buffer, buffer.len, &count)); // open
     try expect(!exports.world_touches(&world, max_slots, &box, &pose, dt, &buffer, buffer.len, &count));
-    try expect(!exports.world_touches(&world, 0, &box, &boxAt(std.math.nan(f32), 0, 1), dt, &buffer, buffer.len, &count));
+    try expect(!exports.world_touches(&world, 0, &box, &boxAt(std.math.nan(Real), 0, 1), dt, &buffer, buffer.len, &count));
     try expect(!exports.world_touches(&world, 0, &box, &pose, 0, &buffer, buffer.len, &count));
-    try expect(!exports.world_touches(&world, 0, &box, &pose, std.math.inf(f32), &buffer, buffer.len, &count));
+    try expect(!exports.world_touches(&world, 0, &box, &pose, std.math.inf(Real), &buffer, buffer.len, &count));
     const empty_piece = [1]exports.Piece{.{ .corners = &box_corners, .corner_count = 0 }};
     var hollow = box;
     hollow.pieces = &empty_piece;
@@ -1386,7 +1387,7 @@ test "the C ABI refuses touches it cannot find" {
 
 // the test as the hosted cars' host, slots[i] held along -y at along[i] when given: each car's vehicle step up to its
 // new velocity is gravity and the hold; then the world's step; then each one's move
-fn stepHosted(world: *World, slots: []const u32, along: []const ?f32) !void {
+fn stepHosted(world: *World, slots: []const u32, along: []const ?Real) !void {
     for (slots, along) |slot, speed| {
         var body = try hostedBody(world, slot);
         body.velocity[2] -= 9.81 * dt;
@@ -1509,7 +1510,7 @@ test "the C ABI refuses a hosted car it cannot step, and a state for a slot not 
     try expect(!exports.world_set_hosted_state(&world, 2, &pose)); // open
     try expect(!exports.world_set_hosted_state(&world, max_slots, &pose));
     var bad = pose;
-    bad.velocity[0] = std.math.nan(f32);
+    bad.velocity[0] = std.math.nan(Real);
     try expect(!exports.world_set_hosted_state(&world, 0, &bad));
     var state: abi.State = undefined;
     try expect(exports.world_get_state(&world, 0, &state));
@@ -1519,7 +1520,7 @@ test "the C ABI refuses a hosted car it cannot step, and a state for a slot not 
 }
 
 // the heading's angle from +x, counter-clockwise; the hatch faces -y in its body frame
-fn heading(state: root.body.State) f32 {
+fn heading(state: root.body.State) Real {
     return std.math.atan2(-state.axes[1][1], -state.axes[1][0]);
 }
 
@@ -1529,7 +1530,7 @@ test "a hard glancing hit past the crush speed slides along the wall; a rigid hu
     const crushed = (try flyInto(.wall, .{ .turn_degrees = 45, .speed = 22.4, .along = true, .steps = 30 })).car;
     try expect(@abs(heading(crushed)) < std.math.degreesToRadians(3.0)); // along +x, the wall's way
     try expect(crushed.velocity[0] > 8);
-    const rigid = (try flyInto(.wall, .{ .turn_degrees = 45, .speed = 22.4, .along = true, .crush_speed = std.math.inf(f32), .steps = 30 })).car;
+    const rigid = (try flyInto(.wall, .{ .turn_degrees = 45, .speed = 22.4, .along = true, .crush_speed = std.math.inf(Real), .steps = 30 })).car;
     try expect(heading(rigid) < std.math.degreesToRadians(-90.0)); // turned the other way, past square to the wall
 }
 
@@ -1537,7 +1538,7 @@ test "a hard glancing hit past the crush speed slides along the wall; a rigid hu
 test "a scrape under the crush speed is untouched by it" {
     const start: Start = .{ .turn_degrees = 80, .speed = 8, .along = true, .steps = 120 };
     var rigid_start = start;
-    rigid_start.crush_speed = std.math.inf(f32);
+    rigid_start.crush_speed = std.math.inf(Real);
     const rigid = (try flyInto(.wall, rigid_start)).car;
     const crushed = (try flyInto(.wall, start)).car;
     try expect(@reduce(.Max, @abs(rigid.velocity)) < 7.5); // it rubbed the wall

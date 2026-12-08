@@ -1,5 +1,6 @@
 const std = @import("std");
 
+// (hole world-sine-cosine :tags (world base) :sev missing-system) the world has no sin and cos of its own, in f32 and f64: these are MSVC's, f32 only, and D3 and vec.rotation call them; port sim/libm's (musl) to Zig and switch both, then these go
 // MSVC CRT sinf 0xd41afe, cosf 0xd419a7: a 64-step table of sin and cos plus a short polynomial, in f64
 pub fn sin(angle: f32) f32 {
     return tableTrig(angle, 0);

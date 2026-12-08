@@ -9,6 +9,7 @@ const mesh_model = @import("mesh.zig");
 const contact = @import("contact.zig");
 const solver = @import("solver.zig");
 const world_model = @import("world.zig");
+// (hole world-abi-real :tags (world base) :sev missing-system) the C types are written f32, not vec.Real, and no export tells a binding the width the world was built with, so a binding of the other width reads garbage
 
 const World = world_model.World;
 const max_loose = world_model.max_loose;

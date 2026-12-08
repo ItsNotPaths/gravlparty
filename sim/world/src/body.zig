@@ -1,5 +1,6 @@
 const vec = @import("vec.zig");
 const V3 = vec.V3;
+const Real = vec.Real;
 const splat = vec.splat;
 const dot = vec.dot;
 const cross = vec.cross;
@@ -7,7 +8,7 @@ const toBody = vec.toBody;
 const toWorld = vec.toWorld;
 
 pub const Body = struct {
-    mass: f32,
+    mass: Real,
     inertia: V3, // body frame diagonal, kg m^2
 };
 
@@ -25,7 +26,7 @@ pub fn applyImpulse(state: *State, body: Body, impulse: V3, arm: V3) void {
 }
 
 // 0x7d76b0
-pub fn advance(state: State, substep: f32) State {
+pub fn advance(state: State, substep: Real) State {
     var out = state;
     out.position += splat(substep) * state.velocity;
     const spin_squared = dot(state.angular_velocity, state.angular_velocity);

@@ -3,11 +3,12 @@ const std = @import("std");
 const vec = @import("vec.zig");
 
 const V3 = vec.V3;
+const Real = vec.Real;
 const splat = vec.splat;
 const dot = vec.dot;
 const cross = vec.cross;
 
-pub const FaceHit = struct { fraction: f32, triangle: u32 }; // t along from -> to
+pub const FaceHit = struct { fraction: Real, triangle: u32 }; // t along from -> to
 
 // an edge of a triangle, corners i to i + 1: a seam where a neighbour face meets it flat or hollow, so nothing is
 // pushed off it, only off the faces; an outer edge stands out or has no neighbour
@@ -42,18 +43,19 @@ const seam_slope = 1e-3; // a neighbour's far corner this far behind the face pe
 // an edge whose neighbour's far corner is not clearly behind the face is a seam. Neighbours share an edge's two
 // corners, matched by their bits; sorted, so the marks never depend on a hash order
 fn markSeams(triangles: []Triangle, allocator: std.mem.Allocator) !void {
-    const Side = struct { key: [6]u32, triangle: u32, edge: u8 };
+    const Bits = @Int(.unsigned, @bitSizeOf(Real));
+    const Side = struct { key: [6]Bits, triangle: u32, edge: u8 };
     const sides = try allocator.alloc(Side, triangles.len * 3);
     defer allocator.free(sides);
     for (triangles, 0..) |triangle, triangle_index| for (0..3) |edge| {
-        const from: [3]u32 = @bitCast(triangle.corners[edge]);
-        const to: [3]u32 = @bitCast(triangle.corners[(edge + 1) % 3]);
-        const first_low = std.mem.order(u32, &from, &to) == .lt;
+        const from: [3]Bits = @bitCast(triangle.corners[edge]);
+        const to: [3]Bits = @bitCast(triangle.corners[(edge + 1) % 3]);
+        const first_low = std.mem.order(Bits, &from, &to) == .lt;
         sides[triangle_index * 3 + edge] = .{ .key = if (first_low) from ++ to else to ++ from, .triangle = @intCast(triangle_index), .edge = @intCast(edge) };
     };
     std.mem.sort(Side, sides, {}, struct {
         fn less(_: void, left: Side, right: Side) bool {
-            return switch (std.mem.order(u32, &left.key, &right.key)) {
+            return switch (std.mem.order(Bits, &left.key, &right.key)) {
                 .lt => true,
                 .gt => false,
                 .eq => left.triangle * 3 + left.edge < right.triangle * 3 + right.edge,
@@ -63,7 +65,7 @@ fn markSeams(triangles: []Triangle, allocator: std.mem.Allocator) !void {
     var start: usize = 0;
     while (start < sides.len) {
         var end = start + 1;
-        while (end < sides.len and std.mem.eql(u32, &sides[end].key, &sides[start].key)) end += 1;
+        while (end < sides.len and std.mem.eql(Bits, &sides[end].key, &sides[start].key)) end += 1;
         for (sides[start..end]) |own| for (sides[start..end]) |other| {
             if (other.triangle == own.triangle) continue;
             const face = &triangles[own.triangle];
@@ -86,7 +88,7 @@ pub const Mesh = struct {
     triangles: []Triangle,
     cells: std.AutoHashMapUnmanaged(Cell, Range) = .empty,
     references: []u32 = &.{}, // triangle indices, grouped by cell
-    lowest: ?f32 = null, // the lowest corner's height; none without triangles
+    lowest: ?Real = null, // the lowest corner's height; none without triangles
 
     pub fn init(allocator: std.mem.Allocator, triangles: []const Triangle) !Mesh {
         var mesh: Mesh = .{ .arena = .init(allocator), .triangles = &.{} };
@@ -207,14 +209,14 @@ fn cellSpan(triangle: Triangle) [2]Cell {
     return .{ cellOf(@min(corners[0], corners[1], corners[2]) - splat(pad)), cellOf(@max(corners[0], corners[1], corners[2]) + splat(pad)) };
 }
 
-const tolerance: f32 = 1e-6; // 0xe85e08
-const just_past_one: f32 = 0x1.000008p0; // 0xf00a60
+const tolerance: Real = 1e-6; // 0xe85e08
+const just_past_one: Real = 0x1.000008p0; // 0xf00a60
 
 // 0x8055d0: two-sided Moller-Trumbore, the fraction of ray at the hit
 // which faces a ray meets: either side, or the front only, the ray running against the face's normal
 const Sides = enum { both, front };
 
-fn hitFraction(origin: V3, ray: V3, corners: [3]V3, sides: Sides) ?f32 {
+fn hitFraction(origin: V3, ray: V3, corners: [3]V3, sides: Sides) ?Real {
     const first_corner, const second_corner, const third_corner = corners;
     const first_edge = second_corner - first_corner;
     const second_edge = third_corner - first_corner;

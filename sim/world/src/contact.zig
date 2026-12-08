@@ -9,12 +9,13 @@ const mesh = @import("mesh.zig");
 const vec = @import("vec.zig");
 
 const V3 = vec.V3;
+const Real = vec.Real;
 const splat = vec.splat;
 const dot = vec.dot;
 const cross = vec.cross;
 
 pub const Body = struct {
-    inverse_mass: f32,
+    inverse_mass: Real,
     inverse_inertia: V3, // body frame diagonal, 1/(kg m^2)
     hull: hull_model.Hull,
     state: *body_model.State,
@@ -58,12 +59,12 @@ pub const Meets = struct {
 
 // what a contact's second side brings: a body's hull, or the level's surface under the contact. softness: N s/m,
 // infinite for a rigid one
-pub const Surface = struct { friction: f32, softness: f32, crush_speed: f32 = std.math.inf(f32) };
-pub const track_surface: Surface = .{ .friction = 0.55, .softness = std.math.inf(f32) }; // the D3 track material [measured], as chassis
+pub const Surface = struct { friction: Real, softness: Real, crush_speed: Real = std.math.inf(Real) };
+pub const track_surface: Surface = .{ .friction = 0.55, .softness = std.math.inf(Real) }; // the D3 track material [measured], as chassis
 
 // the level as a body: no mass, at the world frame and still; its pieces are its track's triangles, each with its
 // surface
-pub const level_hull: hull_model.Hull = .{ .pieces = &.{}, .margin = hull_model.track_margin, .friction = track_surface.friction, .softness = track_surface.softness, .crush_speed = std.math.inf(f32) };
+pub const level_hull: hull_model.Hull = .{ .pieces = &.{}, .margin = hull_model.track_margin, .friction = track_surface.friction, .softness = track_surface.softness, .crush_speed = std.math.inf(Real) };
 pub const still: body_model.State = .{ .position = splat(0), .axes = .{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } }, .velocity = splat(0), .angular_velocity = splat(0) };
 
 pub fn levelBody(state: *body_model.State) Body {
@@ -85,7 +86,7 @@ const face_normal_cos = 0.7; // a contact this close to a face normal takes it, 
 
 // pairs a < b whose pieces the next step can bring within both margins (look-ahead contacts); a pair that neither
 // body can move, or whose kinds do not meet, is no pair
-pub fn collide(bodies: []const Body, meets: Meets, out: []Pair, dt: f32) []Pair {
+pub fn collide(bodies: []const Body, meets: Meets, out: []Pair, dt: Real) []Pair {
     var count: usize = 0;
     var world_a: [max_corners]V3 = undefined;
     var world_b: [max_corners]V3 = undefined;
@@ -100,7 +101,7 @@ pub fn collide(bodies: []const Body, meets: Meets, out: []Pair, dt: f32) []Pair 
 }
 
 // as collide, bodies[0] against each of the others only: it is first in every pair
-pub fn collideWith(bodies: []const Body, meets: Meets, out: []Pair, dt: f32) []Pair {
+pub fn collideWith(bodies: []const Body, meets: Meets, out: []Pair, dt: Real) []Pair {
     var count: usize = 0;
     var world_a: [max_corners]V3 = undefined;
     var world_b: [max_corners]V3 = undefined;
@@ -113,7 +114,7 @@ pub fn collideWith(bodies: []const Body, meets: Meets, out: []Pair, dt: f32) []P
     return out[0..count];
 }
 
-fn collidePair(body_a: Body, all_a: []const V3, index_a: u16, body_b: Body, all_b: []const V3, index_b: u16, out: []Pair, count: usize, dt: f32) usize {
+fn collidePair(body_a: Body, all_a: []const V3, index_a: u16, body_b: Body, all_b: []const V3, index_b: u16, out: []Pair, count: usize, dt: Real) usize {
     const closing: Closing = .between(body_a, all_a, body_b, all_b);
     const bound = body_a.hull.margin + body_b.hull.margin + @min(closing.bound() * dt, max_ahead);
     if (!overlaps(bounds(all_a, bound), bounds(all_b, 0))) return count;
@@ -140,7 +141,7 @@ fn collidePair(body_a: Body, all_a: []const V3, index_a: u16, body_b: Body, all_
 
 // each movable body of bodies[0..level] against the track of bodies[level]: the same routine as a pair, the level's
 // pieces the triangles near the body, each meeting it with its surface, by the triangle's material
-pub fn collideLevel(bodies: []const Body, level: u16, meets: Meets, track: *const mesh.Mesh, surfaces: []const Surface, out: []Pair, dt: f32) []Pair {
+pub fn collideLevel(bodies: []const Body, level: u16, meets: Meets, track: *const mesh.Mesh, surfaces: []const Surface, out: []Pair, dt: Real) []Pair {
     var count: usize = 0;
     var world: [max_corners]V3 = undefined;
     var buffer: [max_faces]u32 = undefined;
@@ -189,19 +190,19 @@ const Outline = union(enum) {
 // how fast two bodies close: a's velocity less b's, and both spins at their farthest corners
 const Closing = struct {
     relative: V3,
-    spin: f32, // m/s
+    spin: Real, // m/s
 
     fn between(body_a: Body, all_a: []const V3, body_b: Body, all_b: []const V3) Closing {
         return .{ .relative = body_a.state.velocity - body_b.state.velocity, .spin = spinSpeed(body_a, all_a) + spinSpeed(body_b, all_b) };
     }
 
     // m/s, any two points
-    fn bound(closing: Closing) f32 {
+    fn bound(closing: Closing) Real {
         return @sqrt(dot(closing.relative, closing.relative)) + closing.spin;
     }
 
     // m/s, toward each other along normal, the way out for a
-    fn along(closing: Closing, normal: V3) f32 {
+    fn along(closing: Closing, normal: V3) Real {
         return @max(-dot(normal, closing.relative), 0) + closing.spin;
     }
 };
@@ -217,7 +218,7 @@ const Keep = struct {
     surface: Surface, // of the second side, for the contacts added next
     second_piece: u32, // of the second side, for the contacts added next
 
-    fn add(keep: *Keep, point: V3, normal: V3, depth: f32) void {
+    fn add(keep: *Keep, point: V3, normal: V3, depth: Real) void {
         const pair: Pair = .{ .first = keep.first_body, .second = keep.second_body, .contact = .{ .point = point, .normal = normal, .depth = depth, .piece = keep.piece }, .surface = keep.surface, .second_piece = keep.second_piece };
         const kept = keep.out[keep.first..keep.count];
         if (close(kept, point) orelse if (kept.len == per_pair) shallowest(kept) else null) |old| {
@@ -233,7 +234,7 @@ const Keep = struct {
 // a's contacts with b, out to what the pair can close in the next step. Cores apart: the closest points (GJK).
 // Cores that overlap: the way out of least overlap. When a face of either meets the normal, the contact takes its
 // normal, and the other piece's corners over that face add a patch, so a flat piece does not balance on one point
-fn collidePieces(a: Piece, b: Piece, closing: Closing, margins: [2]f32, dt: f32, keep: *Keep) void {
+fn collidePieces(a: Piece, b: Piece, closing: Closing, margins: [2]Real, dt: Real, keep: *Keep) void {
     const range = margins[0] + margins[1];
     const near = gjk.closest(b.corners, a.corners);
     const apart = near.distance > 1e-4;
@@ -339,7 +340,7 @@ fn referenceIsA(face_a: ?Face, face_b: ?Face, normal: V3) bool {
 
 // a corner along from the face (< 0 inside) within reach and no deeper than the margins, and over it: inside the
 // face piece's span on each side, or past it by no more than the margins, so a corner on an edge of a stack stays
-fn over(corner: V3, along: f32, face_corners: []const V3, face: Face, range: f32, reach: f32) bool {
+fn over(corner: V3, along: Real, face_corners: []const V3, face: Face, range: Real, reach: Real) bool {
     if (along >= reach or along < -range) return false;
     for (face.sides[0..face.side_count]) |side| {
         const extent = span(face_corners, side);
@@ -386,7 +387,7 @@ fn wayOut(a: Piece, b: Piece, relative: V3) V3 {
     references[reference_count + 1] = -relative;
     reference_count += 2;
     var best: V3 = undefined;
-    var most = -std.math.inf(f32);
+    var most = -std.math.inf(Real);
     for (candidates[0..count]) |axis| {
         const signed = signedBy(axis, references[0..reference_count]);
         const separation = gap(a.whole, b.whole, signed);
@@ -432,7 +433,7 @@ pub fn validHull(hull: hull_model.Hull) bool {
     for (hull.pieces) |piece| {
         if (piece.len == 0) return false;
         corners += piece.len;
-        for (piece) |corner| for (@as([3]f32, corner)) |value| if (!std.math.isFinite(value)) return false;
+        for (piece) |corner| for (@as([3]Real, corner)) |value| if (!std.math.isFinite(value)) return false;
     }
     const finite = std.math.isFinite(hull.margin) and std.math.isFinite(hull.friction) and std.math.isFinite(hull.softness);
     return corners > 0 and corners <= max_corners and finite and hull.margin >= 0 and hull.friction >= 0 and hull.softness > 0 and hull.crush_speed > 0; // NaN fails
@@ -454,14 +455,14 @@ fn shallowest(kept: []Pair) *Pair {
     return low;
 }
 
-fn spinSpeed(body: Body, corners: []const V3) f32 {
-    var far: f32 = 0;
+fn spinSpeed(body: Body, corners: []const V3) Real {
+    var far: Real = 0;
     for (corners) |corner| far = @max(far, dot(corner - body.state.position, corner - body.state.position));
     return @sqrt(dot(body.state.angular_velocity, body.state.angular_velocity) * far);
 }
 
 // the box the body can reach in the next step: its corners, its margin and what it can close
-pub fn reachBox(body: Body, dt: f32) [2]V3 {
+pub fn reachBox(body: Body, dt: Real) [2]V3 {
     var world: [max_corners]V3 = undefined;
     const all = place(body, &world);
     const speed = @sqrt(dot(body.state.velocity, body.state.velocity)) + spinSpeed(body, all);
@@ -478,7 +479,7 @@ pub fn place(body: Body, buffer: *[max_corners]V3) []V3 {
     return buffer[0..count];
 }
 
-pub fn bounds(points: []const V3, margin: f32) [2]V3 {
+pub fn bounds(points: []const V3, margin: Real) [2]V3 {
     var low = points[0];
     var high = points[0];
     for (points[1..]) |point| {
@@ -493,7 +494,7 @@ pub fn overlaps(first: [2]V3, second: [2]V3) bool {
 }
 
 // on b's margin along normal, the middle of where the point sets overlap across it
-fn contactPoint(points_a: []const V3, points_b: []const V3, normal: V3, margin_b: f32) V3 {
+fn contactPoint(points_a: []const V3, points_b: []const V3, normal: V3, margin_b: Real) V3 {
     const across_1 = vec.normalize(cross(if (@abs(normal[2]) <= 0.707) V3{ 0, 0, 1 } else V3{ 1, 0, 0 }, normal));
     const across_2 = cross(across_1, normal);
     return normal * splat(span(points_b, normal)[1] + margin_b) + across_1 * splat(middle(points_a, points_b, across_1)) +
@@ -501,13 +502,13 @@ fn contactPoint(points_a: []const V3, points_b: []const V3, normal: V3, margin_b
 }
 
 // the middle of the overlap of the two spans along direction
-fn middle(points_a: []const V3, points_b: []const V3, direction: V3) f32 {
+fn middle(points_a: []const V3, points_b: []const V3, direction: V3) Real {
     const span_a = span(points_a, direction);
     const span_b = span(points_b, direction);
     return (@max(span_a[0], span_b[0]) + @min(span_a[1], span_b[1])) * 0.5;
 }
 
-fn gap(points_a: []const V3, points_b: []const V3, direction: V3) f32 {
+fn gap(points_a: []const V3, points_b: []const V3, direction: V3) Real {
     return span(points_a, direction)[0] - span(points_b, direction)[1]; // m, < 0 inside
 }
 
@@ -517,7 +518,7 @@ fn center(points: []const V3) V3 {
     return sum / splat(@floatFromInt(points.len));
 }
 
-fn span(points: []const V3, direction: V3) [2]f32 {
+fn span(points: []const V3, direction: V3) [2]Real {
     var low = dot(points[0], direction);
     var high = low;
     for (points[1..]) |point| {

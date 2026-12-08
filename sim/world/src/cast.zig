@@ -5,10 +5,11 @@ const vec = @import("vec.zig");
 const gjk = @import("gjk.zig");
 const contact = @import("contact.zig");
 const V3 = vec.V3;
+const Real = vec.Real;
 const splat = vec.splat;
 const dot = vec.dot;
 
-pub const Face = struct { fraction: f32, normal: V3 }; // fraction along the segment; normal the way out of the face
+pub const Face = struct { fraction: Real, normal: V3 }; // fraction along the segment; normal the way out of the face
 
 const max_steps = 32;
 const reached = 1e-4; // m: this near the piece's margin is on it
@@ -16,8 +17,8 @@ const reached = 1e-4; // m: this near the piece's margin is on it
 // from + fraction * ray against one convex piece, its corners in world, grown by margin: conservative advancement,
 // each step as far as GJK's gap allows. null: it misses, starts within it (nothing stands on a face from inside), or
 // grazes it without closing in max_steps
-pub fn throughPiece(from: V3, ray: V3, corners: []const V3, margin: f32) ?Face {
-    var fraction: f32 = 0;
+pub fn throughPiece(from: V3, ray: V3, corners: []const V3, margin: Real) ?Face {
+    var fraction: Real = 0;
     var near = gjk.closest(&[1]V3{from}, corners);
     if (near.distance - margin <= reached) return null;
     for (0..max_steps) |_| {

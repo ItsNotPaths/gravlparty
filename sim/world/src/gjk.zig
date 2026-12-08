@@ -1,6 +1,7 @@
 const vec = @import("vec.zig");
 
 const V3 = vec.V3;
+const Real = vec.Real;
 const D3 = @Vector(3, f64); // the large track triangles need the precision
 
 fn dot(left: D3, right: D3) f64 {
@@ -11,7 +12,7 @@ fn splat(value: f64) D3 {
     return @splat(value);
 }
 
-pub const Closest = struct { first: V3, second: V3, distance: f32 }; // a in the first set's hull, b in the second's
+pub const Closest = struct { first: V3, second: V3, distance: Real }; // a in the first set's hull, b in the second's
 
 const Vertex = struct { difference: D3, first: D3, second: D3 }; // w = a - b, a point of the Minkowski difference
 const Simplex = struct { vertices: [4]Vertex = undefined, count: usize = 0 };

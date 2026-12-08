@@ -1,6 +1,7 @@
 // The world's C ABI types and the checks every export makes on what C hands it
 const std = @import("std");
 const body_model = @import("body.zig");
+// (hole world-abi-real :tags (world base) :sev missing-system) the C types are written f32, not vec.Real, and no export tells a binding the width the world was built with, so a binding of the other width reads garbage
 
 pub const allocator = std.heap.page_allocator;
 

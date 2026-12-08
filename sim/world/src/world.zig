@@ -14,6 +14,7 @@ const mesh_model = @import("mesh.zig");
 const hull_model = @import("hull.zig");
 const vec = @import("vec.zig");
 const V3 = vec.V3;
+const Real = vec.Real;
 const contact = @import("contact.zig");
 const cast_model = @import("cast.zig");
 const solver = @import("solver.zig");
@@ -42,11 +43,11 @@ pub const Caster = union(enum) { any, slot: u32 };
 pub const On = union(enum) { level: u32, slot: u32, prop: u32 };
 
 // a cast's face. velocity: the face's, at point
-pub const Cast = struct { fraction: f32, point: V3, normal: V3, velocity: V3, on: On };
+pub const Cast = struct { fraction: Real, point: V3, normal: V3, velocity: V3, on: On };
 
 // a body's touch: normal the way out for it; depth < 0 a gap its motion can close in the step; velocity the other
 // side's, at point
-pub const Touch = struct { point: V3, normal: V3, depth: f32, velocity: V3, on: On };
+pub const Touch = struct { point: V3, normal: V3, depth: Real, velocity: V3, on: On };
 
 fn slotKind(slot: Slot) contact.Kind {
     return switch (slot) {
@@ -58,14 +59,14 @@ fn slotKind(slot: Slot) contact.Kind {
 }
 
 // a slot's body that the last step's solve pushed off the level: as solver.Hit, the normal the way out for the body
-pub const LevelHit = extern struct { slot: u32, impulse: f32, speed: f32, point: [3]f32, normal: [3]f32 };
+pub const LevelHit = extern struct { slot: u32, impulse: Real, speed: Real, point: [3]Real, normal: [3]Real };
 
 // a slot's body that the last step's solve pushed off a solid prop asleep: as LevelHit, and which prop
-pub const PropHit = extern struct { slot: u32, prop: u32, impulse: f32, speed: f32, point: [3]f32, normal: [3]f32 };
+pub const PropHit = extern struct { slot: u32, prop: u32, impulse: Real, speed: Real, point: [3]Real, normal: [3]Real };
 
 // a body with no vehicle: gravity, the level, the other bodies
 pub const FreeBody = struct {
-    mass: f32,
+    mass: Real,
     inertia: V3, // body frame diagonal, kg m^2
     hull: hull_model.Hull,
 
@@ -87,11 +88,11 @@ pub const Free = struct {
 
     // its own step around the world's solve: gravity before it, the move after it. A car's vehicle step moves it
     // before the solve: the game ports move inside their steps
-    fn fall(free: *Free, dt: f32) void {
+    fn fall(free: *Free, dt: Real) void {
         free.state.velocity[2] -= gravity * dt;
     }
 
-    fn move(free: *Free, dt: f32) void {
+    fn move(free: *Free, dt: Real) void {
         free.state = body_model.advance(free.state, dt);
     }
 };
@@ -107,7 +108,7 @@ pub const Settle = union(enum) {
     never,
     after: Rule,
 
-    pub const Rule = struct { delay: f32, speed: f32, spin: f32 };
+    pub const Rule = struct { delay: Real, speed: Real, spin: Real };
 
     fn slow(rule: Rule, state: body_model.State) bool {
         return vec.dot(state.velocity, state.velocity) < rule.speed * rule.speed and vec.dot(state.angular_velocity, state.angular_velocity) < rule.spin * rule.spin;
@@ -115,7 +116,7 @@ pub const Settle = union(enum) {
 
     // a push that would move the body faster than it may move asleep wakes it: a hit, or a body's weight on it, not
     // the jitter of one resting against it. One that never sleeps again wakes on any push
-    fn wakes(settle: Settle, mass: f32, impulse: f32) bool {
+    fn wakes(settle: Settle, mass: Real, impulse: Real) bool {
         return switch (settle) {
             .never => impulse > 0,
             .after => |rule| impulse / mass > rule.speed,
@@ -125,7 +126,7 @@ pub const Settle = union(enum) {
 
 // a solid body's sleep: how long it has been still, and whether it sleeps where it lies. Asleep it neither falls nor
 // moves and is fixed to every other body
-pub const Rest = struct { still: f32 = 0, asleep: bool = false };
+pub const Rest = struct { still: Real = 0, asleep: bool = false };
 
 // where a level prop is: asleep where the level placed it, asleep at a pose it was moved to, awake in a slot, awake
 // in a loose place, or lost: fallen off the level, gone; or held off the level until released, as a car's part. Asleep
@@ -145,13 +146,13 @@ pub const Props = struct {
 pub const PropSlot = struct {
     index: u32,
     state: body_model.State,
-    still: f32, // s
+    still: Real, // s
 
-    fn fall(prop: *PropSlot, dt: f32) void {
+    fn fall(prop: *PropSlot, dt: Real) void {
         prop.state.velocity[2] -= gravity * dt;
     }
 
-    fn move(prop: *PropSlot, dt: f32) void {
+    fn move(prop: *PropSlot, dt: Real) void {
         prop.state = body_model.advance(prop.state, dt);
     }
 };
@@ -175,7 +176,7 @@ fn stateSize(slot: Slot) u32 {
 
 // the contacts of bodies[0..level] and of the level, bodies[level]: the level's first, so a stack settles from the
 // ground up, then the bodies' with each other
-fn collideAll(world_level: *Level, meets: contact.Meets, bodies: []const contact.Body, level: u16, found: []contact.Pair, dt: f32) []contact.Pair {
+fn collideAll(world_level: *Level, meets: contact.Meets, bodies: []const contact.Body, level: u16, found: []contact.Pair, dt: Real) []contact.Pair {
     var count: usize = 0;
     if (world_level.mesh) |*mesh| count = contact.collideLevel(bodies, level, meets, mesh, world_level.surfaces, found, dt).len;
     count += contact.collide(bodies[0..level], meets, found[count..], dt).len;
@@ -327,7 +328,7 @@ pub const World = struct {
 
     // after bodies[0..count]: the sleeping props of which that a moving one of bodies[0..moving] can reach in the
     // next step, as bodies nothing moves; the new count
-    fn gatherSleepers(world: *World, bodies: []contact.Body, moving: usize, count: usize, which: Sleepers, dt: f32) usize {
+    fn gatherSleepers(world: *World, bodies: []contact.Body, moving: usize, count: usize, which: Sleepers, dt: Real) usize {
         const reaches = world.room.reaches[0..moving];
         for (reaches, bodies[0..moving]) |*reach, body| reach.* = contact.reachBox(body, dt);
         var next = count;
@@ -384,7 +385,7 @@ pub const World = struct {
     // what a body at pose would touch as the body in slot does, from all but that slot: the level's triangles, the
     // other slots' bodies and the sleeping props, out to what its motion can close in the step. Nothing moves or
     // wakes. When out is full, the ones found first
-    pub fn touches(world: *World, slot: usize, body: FreeBody, pose: body_model.State, out: []Touch, dt: f32) []Touch {
+    pub fn touches(world: *World, slot: usize, body: FreeBody, pose: body_model.State, out: []Touch, dt: Real) []Touch {
         var state = pose;
         const bodies = world.room.bodies;
         const slot_of = world.room.slot_of;
@@ -429,13 +430,13 @@ pub const World = struct {
         };
     }
 
-    fn wakes(world: *const World, index: u32, impulse: f32) bool {
+    fn wakes(world: *const World, index: u32, impulse: Real) bool {
         const model = world.propModel(index);
         return model.settle.wakes(model.body.mass, impulse);
     }
 
     // a solid body asleep in the slot that the push wakes; true: it woke
-    fn wakeSolid(world: *World, slot: usize, impulse: f32) bool {
+    fn wakeSolid(world: *World, slot: usize, impulse: Real) bool {
         const free = switch (world.slots[slot]) {
             .free => |*free| free,
             else => return false,
@@ -454,7 +455,7 @@ pub const World = struct {
 
     // a sleeping prop into the lowest open slot past the cars' kept ones, falling as the others did this step; false:
     // no slot open, it stays asleep and a static for this contact
-    fn wake(world: *World, index: u32, dt: f32) bool {
+    fn wake(world: *World, index: u32, dt: Real) bool {
         const slot = world.openPropSlot() orelse return false;
         var prop: PropSlot = .{ .index = index, .state = world.sleepingPose(index).?.*, .still = 0 };
         prop.fall(dt);
@@ -520,7 +521,7 @@ pub const World = struct {
     }
 
     // a woken prop that has kept still long enough on something nothing moves sleeps again where it is
-    fn settle(world: *World, slot: usize, dt: f32) void {
+    fn settle(world: *World, slot: usize, dt: Real) void {
         const prop = &world.slots[slot].prop;
         const rule = switch (world.propModel(prop.index).settle) {
             .never => return,
@@ -538,7 +539,7 @@ pub const World = struct {
     }
 
     // a solid body that has kept still long enough on something nothing moves sleeps where it lies, keeping its slot
-    fn settleSolid(world: *World, slot: usize, dt: f32) void {
+    fn settleSolid(world: *World, slot: usize, dt: Real) void {
         const free = &world.slots[slot].free;
         const rule = switch (free.settle) {
             .never => return,
@@ -595,7 +596,7 @@ pub const World = struct {
     // every contact, the level's and the pairs', so a body held between a wall and another is solved against both; then
     // the solid bodies move and the still props sleep. The loose bodies are not stepped: a rollback steps again, they
     // are not in it (stepLoose)
-    pub fn step(world: *World, dt: f32) void {
+    pub fn step(world: *World, dt: Real) void {
         for (world.slots) |*slot| switch (slot.*) {
             .open, .hosted => {},
             .free => |*free| if (!free.rest.asleep) free.fall(dt),
@@ -617,7 +618,7 @@ pub const World = struct {
 
     // once a real step, after step: the loose bodies and loose props against the level, each other and the solid
     // ones; then the still loose props sleep and the fallen ones are lost
-    pub fn stepLoose(world: *World, dt: f32) void {
+    pub fn stepLoose(world: *World, dt: Real) void {
         for (&world.loose) |*place| if (place.*) |*free| free.fall(dt);
         for (&world.loose_props) |*place| if (place.*) |*prop| prop.fall(dt);
         world.collideLoose(dt);
@@ -642,7 +643,7 @@ pub const World = struct {
     }
 
     // as settle, for a loose prop in its place
-    fn settleLoose(world: *World, place: usize, dt: f32) void {
+    fn settleLoose(world: *World, place: usize, dt: Real) void {
         const prop = &world.loose_props[place].?;
         const rule = switch (world.propModel(prop.index).settle) {
             .never => return,
@@ -662,7 +663,7 @@ pub const World = struct {
     // prop the solve pushed hard enough wakes; then the moving bodies go back to where they were before it, and the contacts are
     // found and solved again with it awake, so it meets the level and its neighbours, which may wake in turn. A body
     // only near a sleeping prop, or resting against it, leaves it asleep. The hits kept by slot
-    fn collideSolid(world: *World, dt: f32) void {
+    fn collideSolid(world: *World, dt: Real) void {
         const bodies = world.room.bodies;
         const slot_of = world.room.slot_of;
         var count: usize = 0;
@@ -725,7 +726,7 @@ pub const World = struct {
     // sleeping loose props any of them can reach join on copies of their poses, as many as loose places are open, by
     // index; one the solve pushed harder than its sleep speed wakes into a place, the others stay where they lie.
     // The hits are not kept
-    fn collideLoose(world: *World, dt: f32) void {
+    fn collideLoose(world: *World, dt: Real) void {
         const bodies = world.room.bodies;
         const copies = world.room.copies;
         var count: usize = 0;

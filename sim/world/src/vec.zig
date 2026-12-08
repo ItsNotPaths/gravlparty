@@ -1,6 +1,6 @@
 const d3math = @import("d3math.zig");
 
-// (hole world-real-switch :tags (world base) :sev missing-system) Real is f32 alone: V3 takes it, but every other f32 (abi.zig's State and the exports' types, body, contact, solver, mesh, d3math) names f32 itself, and no build option picks f64
+// (hole world-real-option :tags (world base) :needs (world-abi-real world-sine-cosine) :sev missing-system) Real is f32 alone: no build option picks f64 (world/build.zig, and sim/build.zig, which pins f32 for the games), and the world's tests run at one width
 pub const Real = f32; // the world's real type
 pub const V3 = @Vector(3, Real); // Z up: x left, y back, z up, right handed (Blender's frame)
 
@@ -10,7 +10,7 @@ pub fn fromYUp(vector: V3) V3 {
 }
 
 // 0x4818b0: rows of the right-handed rotation about a unit axis, applied as toWorld(m, v)
-pub fn rotation(axis: V3, angle: f32) [3]V3 {
+pub fn rotation(axis: V3, angle: Real) [3]V3 {
     const sine, const cosine = d3math.sinCos(angle);
     const axis_sine = axis * splat(sine);
     const skew = [3]V3{ .{ cosine, axis_sine[2], -axis_sine[1] }, .{ -axis_sine[2], cosine, axis_sine[0] }, .{ axis_sine[1], -axis_sine[0], cosine } };
@@ -27,11 +27,11 @@ pub fn toWorld(axes: [3]V3, vector: V3) V3 {
     return axes[2] * splat(vector[2]) + (axes[1] * splat(vector[1]) + axes[0] * splat(vector[0])); // sum order of 0x7e9e00 (its y, z, x)
 }
 
-pub fn splat(value: f32) V3 {
+pub fn splat(value: Real) V3 {
     return @splat(value);
 }
 
-pub fn dot(left: V3, right: V3) f32 {
+pub fn dot(left: V3, right: V3) Real {
     return left[0] * right[0] + left[2] * right[2] + left[1] * right[1]; // SSE sum order of D3 (its x, y, z)
 }
 
@@ -44,7 +44,7 @@ pub fn normalize(vector: V3) V3 {
 }
 
 // D3's SSE length: s = rsqrt(x)·x refined by one Newton step; 0 stays 0
-pub fn length(vector: V3) f32 {
+pub fn length(vector: V3) Real {
     const squared = dot(vector, vector);
     if (squared == 0) return 0;
     const reciprocal = 1 / @sqrt(squared);
@@ -52,7 +52,7 @@ pub fn length(vector: V3) f32 {
     return (1 - scaled * reciprocal) * (scaled * 0.5) + scaled;
 }
 
-fn invSqrt(value: f32) f32 {
+fn invSqrt(value: Real) Real {
     const reciprocal = 1 / @sqrt(value);
     return (1 - reciprocal * value * reciprocal) * (reciprocal * 0.5) + reciprocal;
 }
