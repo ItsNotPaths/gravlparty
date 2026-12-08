@@ -4,9 +4,8 @@ import "core:math/linalg"
 import "../libm"
 import "gravlparty"
 
-// (hole step-real-define :tags (physics base) :sev missing-system) Real is f32 alone: no #config define picks f64, and the step's tests run at one width
 Real :: gravlparty.Real // the step's real type: the world's
-Quaternion :: quaternion128 // the step's quaternion, of Real
+Quaternion :: quaternion256 when Real == f64 else quaternion128 // the step's quaternion, of Real
 
 // (hole math :tags (physics base) :sev unchecked) curve lookup and gas, ported; the curve, gas volume and gas temperature checked against the original, the rest not yet; ledger: ledger/math.txt
 

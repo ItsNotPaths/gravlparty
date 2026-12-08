@@ -34,7 +34,8 @@ nearest_progress_finds_the_car_beside_the_road :: proc(test: ^testing.T) {
 progress_at_distance_undoes_route_distance :: proc(test: ^testing.T) {
 	route := []sim.Route_Point{{distance = 0}, {distance = 18}, {distance = 44}, {distance = 63.5}}
 	for distance in ([]sim.Real{0, 9, 18, 30, 63.5}) {
-		testing.expect_value(test, sim.route_distance(route, sim.progress_at_distance(route, distance)), distance)
+		back := sim.route_distance(route, sim.progress_at_distance(route, distance))
+		testing.expectf(test, close(back, distance), "%v came back as %v", distance, back)
 	}
 	testing.expect_value(test, sim.progress_at_distance(route, -5), 0)
 	testing.expect_value(test, sim.progress_at_distance(route, 100), 3)

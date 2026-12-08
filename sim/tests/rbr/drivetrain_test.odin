@@ -351,22 +351,22 @@ couplings_never_add_energy :: proc(test: ^testing.T) {
 	context.random_generator = rand.default_random_generator(&random_state)
 	drivetrain := xsara_drivetrain()
 	for _ in 0 ..< 2000 {
-		state := rolling_drivetrain(drivetrain, rand.float32_range(0, 10), FIRST)
+		state := rolling_drivetrain(drivetrain, sim.Real(rand.float32_range(0, 10)), FIRST)
 		for corner in sim.Corner {
-			spin := state.speeds[sim.WHEEL_PARTS[corner]] + rand.float32_range(-3, 3)
+			spin := state.speeds[sim.WHEEL_PARTS[corner]] + sim.Real(rand.float32_range(-3, 3))
 			state.speeds[sim.WHEEL_PARTS[corner]] = spin
 			state.speeds[sim.SIDE_PARTS[corner]] = spin
 		}
 		state.speeds[.Front_Carrier] = (state.speeds[.Front_Left_Side] + state.speeds[.Front_Right_Side]) / 2
 		state.speeds[.Rear_Carrier] = (state.speeds[.Rear_Left_Side] + state.speeds[.Rear_Right_Side]) / 2
-		state.speeds[.Engine] += rand.float32_range(-100, 100)
+		state.speeds[.Engine] += sim.Real(rand.float32_range(-100, 100))
 		wheels: [sim.Corner]sim.Wheel_Drag
-		for &wheel in wheels do if rand.float32() < 0.5 do wheel.hold_torque = rand.float32_range(0, 3000)
+		for &wheel in wheels do if rand.float32() < 0.5 do wheel.hold_torque = sim.Real(rand.float32_range(0, 3000))
 		controls := sim.Drivetrain_Controls {
 			gear   = FIRST,
-			clutch = rand.float32(),
-			brake  = rand.float32() < 0.3 ? rand.float32() : 0,
-			locks  = {.Centre = rand.float32(), .Front = rand.float32(), .Rear = rand.float32()},
+			clutch = sim.Real(rand.float32()),
+			brake  = rand.float32() < 0.3 ? sim.Real(rand.float32()) : 0,
+			locks  = {.Centre = sim.Real(rand.float32()), .Front = sim.Real(rand.float32()), .Rear = sim.Real(rand.float32())},
 		}
 		before := spin_energy(drivetrain, state)
 		state.last_engine_torque = 0

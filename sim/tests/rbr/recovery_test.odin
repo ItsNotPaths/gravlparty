@@ -74,7 +74,7 @@ placed_car_faces_along_the_road_above_it :: proc(test: ^testing.T) {
 	testing.expect_value(test, on_line, [3]sim.Real{7, 0, 0.4})
 
 	tilted_position, tilted := sim.place_car(line[:], 3.5, [3]sim.Real{7, 0, 1}, true)
-	testing.expect_value(test, tilted_position, [3]sim.Real{7, 0, 1.8})
+	testing.expectf(test, near(tilted_position, {7, 0, 1.8}, 1e-5), "tilted at %v", tilted_position)
 	roll := math.acos(linalg.dot(linalg.quaternion_mul_vector3(tilted, [3]sim.Real{0, 0, 1}), [3]sim.Real{0, 0, 1}))
 	testing.expect(test, abs(roll - 2 * math.atan(sim.Real(sim.TILT))) < 1e-4)
 }

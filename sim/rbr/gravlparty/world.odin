@@ -8,7 +8,11 @@ when ODIN_OS == .Windows {
 	foreign import world_library "../../world/zig-out/lib/libworld.a"
 }
 
-Real :: f32 // the world's real type, which the step takes as its own
+// the world's real type, which the step takes as its own: -define:GRAVLPARTY_REAL=f64 with a world built by
+// zig build -Dreal=f64
+REAL :: #config(GRAVLPARTY_REAL, "f32")
+#assert(REAL == "f32" || REAL == "f64")
+Real :: f64 when REAL == "f64" else f32
 
 World :: struct {}
 
