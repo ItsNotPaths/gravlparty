@@ -190,6 +190,8 @@ foreign world_library {
 	world_get_prop_state :: proc(world: ^World, index: u32, out: ^State) -> bool ---
 	world_prop_lost :: proc(world: ^World, index: u32, lost: ^bool) -> bool ---
 	world_slot_prop :: proc(world: ^World, slot: u32, index: ^u32) -> bool ---
+	// the nearest face along from -> to: the level's triangles, the slots' bodies and the sleeping props
+	world_cast :: proc(world: ^World, from, to: ^[3]Real, out: ^Cast, found: ^bool) -> bool ---
 	world_cast_for_slot :: proc(world: ^World, slot: u32, from, to: ^[3]Real, out: ^Cast, found: ^bool) -> bool ---
 	world_touches :: proc(world: ^World, slot: u32, body: ^Free_Body, pose: ^State, step: Real, out: [^]Touch, limit: u32, count: ^u32) -> bool ---
 	world_hits :: proc(world: ^World, out: [^]Hit, limit: u32, count: ^u32) -> bool ---
