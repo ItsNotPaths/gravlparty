@@ -1,6 +1,6 @@
-const d3math = @import("d3math.zig");
+const sine_cosine = @import("sine_cosine.zig");
 
-// (hole world-real-option :tags (world base) :needs (world-abi-real world-sine-cosine) :sev missing-system) Real is f32 alone: no build option picks f64 (world/build.zig, and sim/build.zig, which pins f32 for the games), and the world's tests run at one width
+// (hole world-real-option :tags (world base) :sev missing-system) Real is f32 alone: no build option picks f64 (world/build.zig, and sim/build.zig, which pins f32 for the games), and the world's tests run at one width
 pub const Real = f32; // the world's real type
 pub const V3 = @Vector(3, Real); // Z up: x left, y back, z up, right handed (Blender's frame)
 
@@ -11,7 +11,8 @@ pub fn fromYUp(vector: V3) V3 {
 
 // 0x4818b0: rows of the right-handed rotation about a unit axis, applied as toWorld(m, v)
 pub fn rotation(axis: V3, angle: Real) [3]V3 {
-    const sine, const cosine = d3math.sinCos(angle);
+    const sine = sine_cosine.sin(angle);
+    const cosine = sine_cosine.cos(angle);
     const axis_sine = axis * splat(sine);
     const skew = [3]V3{ .{ cosine, axis_sine[2], -axis_sine[1] }, .{ -axis_sine[2], cosine, axis_sine[0] }, .{ axis_sine[1], -axis_sine[0], cosine } };
     var matrix: [3]V3 = undefined;

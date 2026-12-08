@@ -11,6 +11,7 @@ pub const hull = @import("hull.zig");
 pub const level = @import("level.zig");
 pub const mesh = @import("mesh.zig");
 pub const pack = @import("pack.zig");
+pub const sine_cosine = @import("sine_cosine.zig");
 pub const solver = @import("solver.zig");
 pub const vec = @import("vec.zig");
 pub const world = @import("world.zig");

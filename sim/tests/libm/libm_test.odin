@@ -6,8 +6,9 @@ import "core:testing"
 import "../../libm"
 
 // musl 1.2.5's own answers: "function input input output" in hex bits, the second input unused by one argument
-// functions. Edges (0, -0, subnormals, the largest, inf, NaN, the branch limits) in pairs, then random values.
-VECTORS :: #load("musl_vectors.txt", string)
+// functions. Edges (0, -0, subnormals, the largest, inf, NaN, the branch limits) in pairs, then random values. sin and
+// cos are the world's, whose Zig port tests against them too.
+VECTORS :: #load("musl_vectors.txt", string) + #load("../../world/tests/musl_sine_cosine.txt", string)
 
 @(test)
 every_function_gives_musls_bits :: proc(test: ^testing.T) {

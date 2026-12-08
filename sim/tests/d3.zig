@@ -430,17 +430,9 @@ test "a ray straight down onto the quad, each face once" {
     try std.testing.expectEqual(2, track.mesh.faces(.{ -60, -60, -1 }, .{ 60, 60, 1 }, &buffer).len);
 }
 
-test "game trig and pow near the libm values" {
-    const math = d3.d3math;
-    for ([_]f32{ -3, -0.5, 0, 1e-3, 0.3, 1.2, 7, 100 }) |angle| {
-        try expectApproxEqAbs(@sin(angle), math.sin(angle), 1e-6);
-        try expectApproxEqAbs(@cos(angle), math.cos(angle), 1e-6);
-        const sine, const cosine = math.sinCos(angle);
-        try expectApproxEqAbs(@sin(angle), sine, 2e-6);
-        try expectApproxEqAbs(@cos(angle), cosine, 2e-6);
-    }
-    try std.testing.expectEqual(@as(f32, 1), math.pow(1, 1.3));
-    try std.testing.expectApproxEqRel(std.math.pow(f32, 0.37, 1.3), math.pow(0.37, 1.3), 1e-6);
+test "game pow near std's" {
+    try std.testing.expectEqual(@as(f32, 1), d3.d3math.pow(1, 1.3));
+    try std.testing.expectApproxEqRel(std.math.pow(f32, 0.37, 1.3), d3.d3math.pow(0.37, 1.3), 1e-6);
 }
 
 test "a cube corner above a triangle: the corner and the point under it" {

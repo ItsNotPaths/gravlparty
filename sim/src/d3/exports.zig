@@ -6,6 +6,7 @@ const sim = @import("../sim.zig");
 const body_model = @import("world").body;
 const chassis = @import("../shared/chassis.zig");
 const d3math = @import("world").d3math;
+const sine_cosine = @import("world").sine_cosine;
 const ground = @import("../shared/ground.zig");
 const material_model = @import("../material.zig");
 const vec = @import("world").vec;
@@ -182,11 +183,11 @@ export fn force_substep(step_state: *force.Step, substep_length: f32, fraction: 
 }
 
 export fn d3_sin(value: f32) f32 {
-    return d3math.sin(value);
+    return sine_cosine.sin(value);
 }
 
 export fn d3_cos(value: f32) f32 {
-    return d3math.cos(value);
+    return sine_cosine.cos(value);
 }
 
 export fn d3_pow(base: f32, exponent: f32) f32 {

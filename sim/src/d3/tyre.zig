@@ -1,7 +1,7 @@
 const std = @import("std");
 const body = @import("world").body;
 const vec = @import("world").vec;
-const d3math = @import("world").d3math;
+const sine_cosine = @import("world").sine_cosine;
 const car_model = @import("car.zig");
 const force = @import("force.zig");
 const Impulses = @import("suspension.zig").Impulses;
@@ -40,9 +40,8 @@ pub fn camberGrip(fitted: Wheel, axes: [3]V3, normal: V3, grounded: bool) f32 {
     if (!grounded) return 1;
     const circle = fitted.tyre.circle;
     const lean = if (fitted.rest_position[0] >= 0) -circle.camber else circle.camber;
-    const sin_, const cos_ = d3math.sinCos(lean);
-    const up = axes[0] * splat(-sin_) + axes[2] * splat(cos_); // body up rolled about forward
-    const camber_cos = d3math.cos(circle.camber);
+    const up = axes[0] * splat(-sine_cosine.sin(lean)) + axes[2] * splat(sine_cosine.cos(lean)); // body up rolled about forward
+    const camber_cos = sine_cosine.cos(circle.camber);
     const fraction = clamp((clamp(dot(up, normal), 0, 1) - camber_cos) / (1 - camber_cos), 0, 1);
     return 1 + (circle.camber_grip - 1) * fraction;
 }
@@ -58,8 +57,8 @@ pub fn visualLift(fitted: Wheel, travel: f32, ground: f32, bump: f32) f32 {
 pub fn contactOffset(fitted: Wheel, travel: f32) f32 {
     const visual = fitted.visual_camber orelse return 0; // a round tyre
     const lean = (fitted.tyre.circle.camber + visual.angle) - visual.gain[if (travel < 0) 0 else 1] * travel;
-    const sine, const cosine = d3math.sinCos(if (fitted.rest_position[0] > 0) -lean else lean);
-    const axle = V3{ cosine, 0, sine }; // body frame; the game also steers it, which moves the last bit at most
+    const side_lean = if (fitted.rest_position[0] > 0) -lean else lean;
+    const axle = V3{ sine_cosine.cos(side_lean), 0, sine_cosine.sin(side_lean) }; // body frame; the game also steers it, which moves the last bit at most
     const down = V3{ 0, 0, -1 };
     const along = dot(axle, down);
     const under = vec.normalize(down - splat(along) * axle); // hub to the round contact

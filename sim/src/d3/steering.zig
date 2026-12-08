@@ -1,6 +1,7 @@
 const std = @import("std");
 const car_model = @import("car.zig");
 const d3math = @import("world").d3math;
+const sine_cosine = @import("world").sine_cosine;
 const Wheel = @import("force.zig").Wheel;
 
 const Car = @import("../car.zig").Car;
@@ -26,7 +27,7 @@ fn lock(car: Car, speed: f32) f32 {
 // sines of the left and right front wheel
 fn ackermann(car: Car, angle: f32) [2]f32 {
     if (@abs(angle) <= 1e-7) return .{ 0, 0 };
-    const radius = -(d3math.cos(angle) / d3math.sin(angle) * car.wheelbase); // turn centre to the car centre line
+    const radius = -(sine_cosine.cos(angle) / sine_cosine.sin(angle) * car.wheelbase); // turn centre to the car centre line
     const half = car.track * 0.5;
     return .{ wheelSin(car, radius + half), wheelSin(car, radius - half) };
 }

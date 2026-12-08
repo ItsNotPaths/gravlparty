@@ -1,53 +1,5 @@
 const std = @import("std");
 
-// (hole world-sine-cosine :tags (world base) :sev missing-system) the world has no sin and cos of its own, in f32 and f64: these are MSVC's, f32 only, and D3 and vec.rotation call them; port sim/libm's (musl) to Zig and switch both, then these go
-// MSVC CRT sinf 0xd41afe, cosf 0xd419a7: a 64-step table of sin and cos plus a short polynomial, in f64
-pub fn sin(angle: f32) f32 {
-    return tableTrig(angle, 0);
-}
-
-pub fn cos(angle: f32) f32 {
-    return tableTrig(angle, 16);
-}
-
-const sixteenths = [17]f64{ // sin(k * 2pi/64), k = 0..16
-    0,                    0x1.917a6bc29b42cp-4, 0x1.8f8b83c69a60bp-3, 0x1.294062ed59f06p-2,
-    0x1.87de2a6aea963p-2, 0x1.e2b5d3806f63bp-2, 0x1.1c73b39ae68c8p-1, 0x1.44cf325091dd6p-1,
-    0x1.6a09e667f3bcdp-1, 0x1.8bc806b151741p-1, 0x1.a9b66290ea1a3p-1, 0x1.c38b2f180bdb1p-1,
-    0x1.d906bcf328d46p-1, 0x1.e9f4156c62ddap-1, 0x1.f6297cff75cb0p-1, 0x1.fd88da3d12526p-1,
-    0x1.0000000000000p+0,
-};
-
-const sine_table: [64]f64 = sine_values: { // the table holds +0, never -0
-    var table: [64]f64 = undefined;
-    for (&table, 0..) |*entry, index| {
-        const step = index % 16;
-        entry.* = switch (index / 16) {
-            0 => sixteenths[step],
-            1 => sixteenths[16 - step],
-            2 => 0 - sixteenths[step],
-            else => 0 - sixteenths[16 - step],
-        };
-    }
-    break :sine_values table;
-};
-
-fn tableTrig(angle: f32, quarter: u32) f32 {
-    const high_bits = (@as(u32, @bitCast(angle)) >> 16) & 0x7fff;
-    if (high_bits < 0x80) return if (quarter == 0) @floatCast(@as(f64, angle) * 0x1.fffffff8p-1) else @floatCast(1 - @as(f64, angle) * angle);
-    if (high_bits > 0x45ff) return if (std.math.isFinite(angle)) @floatCast(if (quarter == 0) @sin(@as(f64, angle)) else @cos(@as(f64, angle))) else angle - angle;
-    const steps = angle * 0x1.45f306p3; // 64/2pi
-    const step_count = (steps + 0x1.8p23) - 0x1.8p23; // nearest, ties to even
-    const table_index = (@as(u32, @bitCast(@as(i32, @intFromFloat(step_count)))) +% quarter) & 63;
-    const head = @as(f64, angle) - @as(f64, step_count) * 0x1.921fb54444000p-4; // 2pi/64 in two parts
-    const reduced = @as(f64, step_count) * 0x1.2e7b9676733afp-44 + head;
-    const reduced_squared = head * head;
-    const reduced_fourth = reduced_squared * reduced_squared;
-    const cosine_factor = (reduced_squared * -0.5 + 1) + reduced_fourth * 0x1.5555555555555p-5;
-    const sine_factor = (reduced_squared * -0x1.5555555555555p-3 + 1) + reduced_fourth * 0x1.1111111111111p-7;
-    return @floatCast(sine_table[table_index] * cosine_factor + (reduced * sine_table[(table_index + 16) & 63]) * sine_factor);
-}
-
 // MSVC CRT powf 0xd454e5: log2 from a 65-step table, exp2 from a 32-step table, in f64
 pub fn pow(base: f32, power: f32) f32 {
     const bits: u32 = @bitCast(base);
@@ -153,17 +105,3 @@ const exp_table = [32]f64{ // 2^(k/32)
     0x1.ae89f995ad3adp+0, 0x1.b7f76f2fb5e47p+0, 0x1.c199bdd85529cp+0, 0x1.cb720dcef9069p+0,
     0x1.d5818dcfba487p+0, 0x1.dfc97337b9b5fp+0, 0x1.ea4afa2a490dap+0, 0x1.f50765b6e4540p+0,
 };
-
-// the inline SSE sincos of 0x4818b0 and 0x7ffea0, all f32: quadrant by round(2x/pi), then a polynomial
-pub fn sinCos(angle: f32) [2]f32 {
-    const quadrant_real = angle * 0x1.45f306p-1; // 2/pi
-    const quadrant: i32 = @intFromFloat(quadrant_real + std.math.copysign(@as(f32, 0.5), quadrant_real));
-    const quadrant_float: f32 = @floatFromInt(quadrant);
-    const reduced = (angle - quadrant_float * 0x1.921fb4p0) - quadrant_float * 0x1.4442d2p-24; // pi/2 in two parts
-    const reduced_squared = reduced * reduced;
-    const cosine_factor = ((-0x1.649326p-10 * reduced_squared + 0x1.55406cp-5) * reduced_squared + -0x1.ffffbep-2) * reduced_squared + 1;
-    const sine_factor = ((-0x1.9918dcp-13 * reduced_squared + 0x1.110684p-7) * reduced_squared + -0x1.555542p-3) * (reduced * reduced_squared) + reduced;
-    const sine_part = if (quadrant & 1 == 0) sine_factor else cosine_factor;
-    const cosine_part = if (quadrant & 1 == 0) cosine_factor else sine_factor;
-    return .{ if (quadrant & 2 == 0) sine_part else -sine_part, if ((quadrant & 3) + 1 & 2 == 0) cosine_part else -cosine_part };
-}

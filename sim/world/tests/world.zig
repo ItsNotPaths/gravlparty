@@ -9,6 +9,10 @@ const exports = root.exports;
 const World = root.world.World;
 const expect = std.testing.expect;
 const Real = root.vec.Real;
+
+test {
+    _ = @import("sine_cosine.zig");
+}
 const max_slots = 16; // the tests' worlds
 const max_snapshot_size = max_slots * root.world.max_slot_size;
 const dt: Real = 0.04; // s, the tests' step: D3's
