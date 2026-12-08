@@ -38,6 +38,13 @@ start_sim :: proc(sim: ^Sim, level: Level, allocator := context.allocator) -> bo
 	return false
 }
 
+// (hole level-replace :tags (level world) :sev missing-system) a level is fixed at start_sim: no new ground, surface maps, bounds or triggers between steps with the seats kept, so a host cannot stream a corridor of road round the cars; props, held parts and the world's slots on a swap undecided
+// A new level between steps, every seat and its car kept; false, and nothing changed, when the world refuses it.
+// Only between steps, on a step every peer has.
+replace_level :: proc(sim: ^Sim, level: Level, allocator := context.allocator) -> bool {
+	return false
+}
+
 end_sim :: proc(sim: ^Sim, allocator := context.allocator) {
 	end_world(sim.world, allocator)
 	sim.world = {}
